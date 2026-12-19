@@ -1,0 +1,241 @@
+diff --git a/DHSVM/sourcecode/ParallelChannel.c b/DHSVM/sourcecode/ParallelChannel.c
+--- a/DHSVM/sourcecode/ParallelChannel.c
++++ b/DHSVM/sourcecode/ParallelChannel.c
+@@ -15,17 +15,17 @@
+  * COMMENTS:
+  *
+  *    All processes have a copy of the channel network.  All processes
+- *    accumulate lateral inflow into individual segmests of the
+- *    channel network.  The root process collects inflow from all
+- *    processes and routes the channel netork.  The root process also
+- *    writes channel network output as necessary.  Channel routing
+- *    results are then distributed to all other processes.
+- * 
++ *    accumulate lateral inflow into individual segments. All ranks
++ *    sum those inflows and route their own copy in the same order.
++ *    Only the root writes channel output.
++ *
+  *    Let's not worry about the RBM fields for now, but they are
+  *    probably simple accumulations too.
+  */
+ 
+ #include <ga.h>
++#include <ga-mpi.h>
++#include <limits.h>
+ #include <stdlib.h>
+ 
+ #include "array_alloc.h"
+@@ -125,53 +125,57 @@
+ /******************************************************************************/
+ /*                    ChannelGatherLateralInflow                              */
+ /******************************************************************************/
++/* Road and stream calls are sequential. Reuse one rank-local buffer for
++ * both networks, with lengths set by their original linked-list order. */
++static float *channel_flow;
++static int channel_capacity;
++
++static void channel_release_flow(void)
++{
++  free(channel_flow);
++  channel_flow = NULL;
++  channel_capacity = 0;
++}
++
+ void
+ ChannelGatherLateralInflow(Channel *net, int ga)
+ {
+-  static float one = 1.0;
+-  int idx, nsegment;
+-  int lo[GA_MAX_DIM], hi[GA_MAX_DIM], ld[GA_MAX_DIM];
+-  float *lflow, value;
+-  Channel *current;
+-
+-  for (idx = 0, current = net; current != NULL; ++idx, current = current->next);
+-  nsegment = idx;
+-  
+-  /* this an all-reduce of channel network's lateral inflow */
+-
+-  lflow = (float *)calloc(nsegment, sizeof(float));
+-  for (idx = 0, current = net; current != NULL; ++idx, current = current->next) {
+-    lflow[idx] = current->lateral_inflow;
+-  }
+-
+-#if 1
+-
+-  lo[0] = 0;
+-  lo[1] = LateralInflow;
+-  hi[0] = nsegment - 1;
+-  hi[1] = LateralInflow;
+-  ld[0] = 1;
+-  ld[1] = 1;
+-  NGA_Zero_patch(ga, lo, hi);
+-  NGA_Acc(ga, lo, hi, &lflow[0], ld, &one);
+-  ParallelBarrier();
+-
+-  /* GA_Print(ga); */
+-
+-  NGA_Get(ga, lo, hi, &lflow[0], ld);
+-
+-#else
+-
+-  GA_Fgop(&lflow[0], nsegment, "+");
+-
+-#endif
+-  
+-
+-  for (idx = 0, current = net; current != NULL; ++idx, current = current->next) {
+-    current->lateral_inflow = lflow[idx];
+-  }
+-
+-  free(lflow);
++  Channel *segment;
++  int count = 0;
++  int status;
++
++  (void)ga; /* Other channel state fields still use the GA handle. */
++  if (net == NULL || ParallelSize() == 1)
++    return;
++
++  for (segment = net; segment; segment = segment->next) {
++    if (count == channel_capacity) {
++      int capacity;
++      float *next;
++      if (channel_capacity > INT_MAX / 2)
++        GA_Error("ChannelGatherLateralInflow: too many segments", count);
++      capacity = channel_capacity ? 2 * channel_capacity : 1024;
++      next = realloc(channel_flow, (size_t)capacity * sizeof(*next));
++      if (next == NULL)
++        GA_Error("ChannelGatherLateralInflow: allocation failed", capacity);
++      if (!channel_capacity && atexit(channel_release_flow) != 0)
++        GA_Error("ChannelGatherLateralInflow: cannot register cleanup", 1);
++      channel_flow = next;
++      channel_capacity = capacity;
++    }
++    channel_flow[count++] = segment->lateral_inflow;
++  }
++
++  /* The GA communicator includes the model ranks. MPI_SUM may use a
++   * different single-precision summation tree from GA accumulate. */
++  status = MPI_Allreduce(MPI_IN_PLACE, channel_flow, count, MPI_FLOAT,
++                         MPI_SUM, GA_MPI_Comm());
++  if (status != MPI_SUCCESS)
++    GA_Error("ChannelGatherLateralInflow: MPI_Allreduce failed", status);
++
++  count = 0;
++  for (segment = net; segment; segment = segment->next)
++    segment->lateral_inflow = channel_flow[count++];
+ }
+ 
+ 
+diff --git a/DHSVM/sourcecode/channel.c b/DHSVM/sourcecode/channel.c
+--- a/DHSVM/sourcecode/channel.c
++++ b/DHSVM/sourcecode/channel.c
+@@ -527,6 +527,63 @@
+   return (err);
+ }
+ 
++/* Segment topology and order are immutable between read and free. Keep
++ * independent schedules for streams and roads without relinking either
++ * network: lateral flow, restart records and output retain file order. */
++typedef struct channel_schedule {
++  Channel *head;
++  Channel **segments;
++  size_t count;
++  struct channel_schedule *next;
++} ChannelSchedule;
++
++static ChannelSchedule *schedules;
++
++static ChannelSchedule *channel_schedule_for(Channel *head)
++{
++  ChannelSchedule *plan;
++  Channel *segment;
++  size_t n = 0, order, *cursor;
++
++  for (plan = schedules; plan; plan = plan->next)
++    if (plan->head == head)
++      return plan;
++
++  for (segment = head; segment; segment = segment->next)
++    ++n;
++  plan = malloc(sizeof(*plan));
++  if (!plan)
++    return NULL;
++  cursor = calloc(n + 1, sizeof(*cursor));
++  plan->segments = malloc(n * sizeof(*plan->segments));
++  if (!cursor || !plan->segments) {
++    free(cursor);
++    free(plan->segments);
++    free(plan);
++    return NULL;
++  }
++
++  /* Stable counting sort. As in the original loop, stop at the first
++   * absent order. No contiguous run starting at order 1 can exceed n. */
++  for (segment = head; segment; segment = segment->next)
++    if (segment->order <= n)
++      ++cursor[segment->order];
++  plan->count = 0;
++  for (order = 1; order <= n && cursor[order]; ++order) {
++    size_t size = cursor[order];
++    cursor[order] = plan->count;
++    plan->count += size;
++  }
++  for (segment = head; segment; segment = segment->next)
++    if (segment->order > 0 && segment->order < order)
++      plan->segments[cursor[segment->order]++] = segment;
++  free(cursor);
++  plan->head = head;
++  plan->next = schedules;
++  schedules = plan;
++  return plan;
++}
++
+ /* -------------------------------------------------------------
+ channel_route_network
+ ------------------------------------------------------------- */
+@@ -537,6 +594,19 @@
+   int err = 0;
+   Channel *current;
+ 
++  ChannelSchedule *plan;
++  size_t i;
++
++  if (net == NULL)
++    return 0;
++  plan = channel_schedule_for(net);
++  if (plan) {
++    for (i = 0; i < plan->count; ++i)
++      err += channel_route_segment(plan->segments[i], deltat);
++    return err;
++  }
++
++  /* Retain the original scan as a fallback on allocation failure. */
+   for (order = 1;; order += 1) {
+     order_count = 0;
+     current = net;
+@@ -692,10 +762,20 @@
+ ------------------------------------------------------------- */
+ void channel_free_network(Channel * net)
+ {
+-  if (net->next != NULL) {
+-    channel_free_network(net->next);
+-  }
+-  free(net);
++  ChannelSchedule **link = &schedules;
++  while (*link && (*link)->head != net)
++    link = &(*link)->next;
++  if (*link) {
++    ChannelSchedule *plan = *link;
++    *link = plan->next;
++    free(plan->segments);
++    free(plan);
++  }
++  while (net) {
++    Channel *next = net->next;
++    free(net);
++    net = next;
++  }
+ }
+ 
+ /* -------------------------------------------------------------

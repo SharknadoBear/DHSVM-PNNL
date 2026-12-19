@@ -1,0 +1,31 @@
+--- a/DHSVM/sourcecode/InitModelState.c
++++ b/DHSVM/sourcecode/InitModelState.c
+@@ -102,7 +102,6 @@
+     for (y = 0; y < Map->NY; y++) {
+       for (x = 0; x < Map->NX; x++) {
+         if (INBASIN(TopoMap[y][x].Mask)) {
+-          PrecipMap[y][x].IntRain[i] = 0.0;
+           NVeg = Veg.NLayers[(VegMap[y][x].Veg - 1)];
+           if (i < NVeg) {
+             PrecipMap[y][x].IntRain[i] = ((float *)Array)[y * Map->NX + x];
+@@ -131,7 +130,6 @@
+     for (y = 0; y < Map->NY; y++) {
+       for (x = 0; x < Map->NX; x++) {
+         if (INBASIN(TopoMap[y][x].Mask)) {
+-          PrecipMap[y][x].IntSnow[i] = 0.0;
+           NVeg = Veg.NLayers[(VegMap[y][x].Veg - 1)];
+           if (i < NVeg) {
+             PrecipMap[y][x].IntSnow[i] = ((float *)Array)[y * Map->NX + x];
+--- a/DHSVM/sourcecode/InitTerrainMaps.c
++++ b/DHSVM/sourcecode/InitTerrainMaps.c
+@@ -341,8 +341,9 @@
+   /*Allocate memory*/  
+   for (y = 0; y < Map->NY; y++) {
+     for (x = 0; x < Map->NX; x++) {
++      /* InitModelState reads the extra zero for the lower soil layer. */
+       if (!((*SoilMap)[y][x].FCap =
+-            (float *)calloc(Soil->MaxLayers, sizeof(float *))))
++            (float *)calloc(Soil->MaxLayers + 1, sizeof(float))))
+         ReportError((char *)Routine, 1);
+     }
+   }

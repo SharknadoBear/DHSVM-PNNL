@@ -1,0 +1,236 @@
+--- a/DHSVM/sourcecode/MainDHSVM.c
++++ b/DHSVM/sourcecode/MainDHSVM.c
+@@ -24,4 +24,5 @@
+ #include "settings.h"
+ #include "constants.h"
++#include "cell_runs.h"
+ #include "data.h"
+ #include "DHSVMerror.h"
+@@ -33,4 +34,28 @@
+ #include "ParallelDHSVM.h"
+ #include "timing.h"
++
++CellIndex basin_index;
++
++static void index_basin(MAPSIZE *map, TOPOPIX **topo, int extent)
++{
++  /* POINT replaces the mask after NumCells is computed for the terrain. */
++  const int expected=extent == POINT ? 1 : map->NumCells;
++  int count=0;
++  basin_index.begin=calloc(map->NY+1,sizeof(int));
++  basin_index.column=calloc(expected ? expected : 1,sizeof(int));
++  if (!basin_index.begin || !basin_index.column)
++    ReportError("index_basin",1);
++  for (int y=0; y<map->NY; ++y) {
++    basin_index.begin[y]=count;
++    for (int x=0; x<map->NX; ++x) {
++      if (INBASIN(topo[y][x].Mask)) {
++        if (count>=expected) ReportError("index_basin exceeded expected cell count",70);
++        basin_index.column[count++]=x;
++      }
++    }
++  }
++  if (count!=expected) ReportError("index_basin found too few active cells",70);
++  basin_index.begin[map->NY]=count;
++}
+ 
+ /******************************************************************************/
+@@ -190,4 +215,5 @@
+ 
+   DomainSummary(&GMap, &Map);
++  index_basin(&Map, TopoMap, Options.Extent);
+ 
+   if (Options.HasNetwork)
+@@ -343,6 +369,7 @@
+ 
+     for (y = 0; y < Map.NY; y++) {
+-      for (x = 0; x < Map.NX; x++) {
+-	    if (INBASIN(TopoMap[y][x].Mask)) {
++      for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++        x=basin_index.column[pos];
++        {
+ 		  if (Options.Shading)
+ 	        LocalMet =
+@@ -397,5 +424,5 @@
+     }
+     
+-    ParallelBarrier(); 		/* just to make sure timing is correct */
++    if (Options.StreamTemp || Options.FlowGradient == WATERTABLE) ParallelBarrier();
+     TIMING_TASK_END("Vertical mass/energy balance", 1);
+ 
+@@ -532,4 +559,6 @@
+   ParallelBarrier();
+   
++  free(basin_index.begin);
++  free(basin_index.column);
+   ParallelFinalize();
+   return EXIT_SUCCESS;
+--- a/DHSVM/sourcecode/DHSVMChannel.c
++++ b/DHSVM/sourcecode/DHSVMChannel.c
+@@ -17,4 +17,5 @@
+ #include <ga.h>
+ #include "constants.h"
++#include "cell_runs.h"
+ #include "getinit.h"
+ #include "DHSVMChannel.h"
+@@ -233,8 +234,9 @@
+   /* ParallelBarrier(); */
+ 
+-  /* give any surface water to roads w/o sinks */
+-  for (y = 0; y < Map->NY; y++) {
+-    for (x = 0; x < Map->NX; x++) {
+-      if (INBASIN(TopoMap[y][x].Mask)) {
++  /* Skip the road pass on stream-only networks. */
++  for (y = 0; ChannelData->road_map && y < Map->NY; y++) {
++    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++      x=basin_index.column[pos];
++      {
+         if (channel_grid_has_channel(ChannelData->road_map, x, y) && 
+             !channel_grid_has_sink(ChannelData->road_map, x, y)) {	/* road w/o sink */
+@@ -265,6 +267,9 @@
+   Total->CulvertReturnFlow = 0.0;
+   for (y = 0; y < Map->NY; y++) {
+-    for (x = 0; x < Map->NX; x++) {
+-      if (INBASIN(TopoMap[y][x].Mask)) {
++    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++      x=basin_index.column[pos];
++      {
++        if (!ChannelData->road_map &&
++            !channel_grid_has_channel(ChannelData->stream_map, x, y)) continue;
+         CulvertFlow = ChannelCulvertFlow(y, x, ChannelData);
+         CulvertFlow /= Map->DX * Map->DY;
+--- a/DHSVM/sourcecode/Aggregate.c
++++ b/DHSVM/sourcecode/Aggregate.c
+@@ -23,4 +23,5 @@
+ #include "data.h"
+ #include "DHSVMerror.h"
++#include "cell_runs.h"
+ #include "functions.h"
+ #include "constants.h"
+@@ -164,6 +165,7 @@
+ 
+   for (y = 0; y < Map->NY; y++) {
+-    for (x = 0; x < Map->NX; x++) {
+-      if (INBASIN(TopoMap[y][x].Mask)) {
++    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++      x=basin_index.column[pos];
++      {
+         NSoilL = Soil->NLayers[SoilMap[y][x].Soil - 1];
+         NVegL = Veg->NLayers[VegMap[y][x].Veg - 1];
+--- a/DHSVM/sourcecode/RouteSubSurface.c
++++ b/DHSVM/sourcecode/RouteSubSurface.c
+@@ -23,4 +23,5 @@
+ #include "functions.h"
+ #include "constants.h"
++#include "cell_runs.h"
+ #include "soilmoisture.h"
+ #include "slopeaspect.h"
+@@ -144,6 +145,7 @@
+   /* reset the saturated subsurface flow to zero */
+   for (y = 0; y < Map->NY; y++) {
+-    for (x = 0; x < Map->NX; x++) {
+-      if (INBASIN(TopoMap[y][x].Mask)) {
++    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++      x=basin_index.column[pos];
++      {
+         SoilMap[y][x].SatFlow = 0;
+         SoilMap[y][x].RoadInt = 0;
+@@ -168,9 +170,5 @@
+      owned part of the domain plus ghost cells */
+   GA_Alloc_patch_ghost(ga, Map, &patch);
+-  for (y = 0; y < patch.NY; ++y) {
+-    for (x = 0; x < patch.NX; ++x) {
+-      patch.patch[y][x] = 0.0;
+-    } 
+-  }
++  /* GA_Alloc_patch_ghost already returns zero-filled storage. */
+ 
+   /* next sweep through all the grid cells, calculate the amount of
+@@ -178,6 +176,7 @@
+      pixels (in the GA) */
+   for (y = 0; y < Map->NY; y++) {
+-    for (x = 0; x < Map->NX; x++) {
+-      if (INBASIN(TopoMap[y][x].Mask)) {
++    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++      x=basin_index.column[pos];
++      {
+         const unsigned int totalDir = SubTotalDir ? SubTotalDir[y][x] : TopoMap[y][x].TotalDir;
+         const float flowGrad = SubFlowGrad ? SubFlowGrad[y][x] : TopoMap[y][x].FlowGrad;
+@@ -319,6 +318,7 @@
+ 
+   for (y = 0; y < Map->NY; y++) {
+-    for (x = 0; x < Map->NX; x++) {
+-      if (INBASIN(TopoMap[y][x].Mask)) {
++    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++      x=basin_index.column[pos];
++      {
+         SoilMap[y][x].SatFlow = 
+           patch.patch[y+patch.iyoff][x+patch.ixoff];
+@@ -343,6 +343,7 @@
+   totalcount = 0;
+   for (y = 0; y < Map->NY; y++) {
+-    for (x = 0; x < Map->NX; x++) {
+-      if (INBASIN(TopoMap[y][x].Mask)) {
++    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++      x=basin_index.column[pos];
++      {
+         mgrid = (SoilMap[y][x].Depth - SoilMap[y][x].TableDepth)/SoilMap[y][x].Depth;
+         if (mgrid > MTHRESH) 
+--- a/DHSVM/sourcecode/RouteSurface.c
++++ b/DHSVM/sourcecode/RouteSurface.c
+@@ -28,4 +28,5 @@
+ #include "functions.h"
+ #include "constants.h"
++#include "cell_runs.h"
+ #include "tile_mpi.h"
+ /*****************************************************************************
+@@ -65,6 +66,7 @@
+     /* Option->Routing = false when routing = conventional */
+     for (y = 0; y < Map->NY; y++) {
+-      for (x = 0; x < Map->NX; x++) {
+-        if (INBASIN(TopoMap[y][x].Mask)) {
++      for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++        x=basin_index.column[pos];
++        {
+           SoilMap[y][x].Runoff = SoilMap[y][x].IExcess;
+           SoilMap[y][x].IExcess = 0;
+@@ -80,13 +82,10 @@
+        owned part of the domain plus ghost cells */
+     GA_Alloc_patch_ghost(ga, Map, &patch);
+-    for (y = 0; y < patch.NY; ++y) {
+-      for (x = 0; x < patch.NX; ++x) {
+-        patch.patch[y][x] = 0.0;
+-      } 
+-    }
+-
+-    for (y = 0; y < Map->NY; y++) {
+-      for (x = 0; x < Map->NX; x++) {
+-        if (INBASIN(TopoMap[y][x].Mask)) {
++    /* GA_Alloc_patch_ghost already returns zero-filled storage. */
++
++    for (y = 0; y < Map->NY; y++) {
++      for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++        x=basin_index.column[pos];
++        {
+           if (!channel_grid_has_channel(ChannelData->stream_map, x, y)) {
+ 
+@@ -165,6 +164,7 @@
+     
+     for (y = 0; y < Map->NY; y++) {
+-      for (x = 0; x < Map->NX; x++) {
+-        if (INBASIN(TopoMap[y][x].Mask)) {
++      for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++        x=basin_index.column[pos];
++        {
+           SoilMap[y][x].IExcess = patch.patch[y+patch.iyoff][x+patch.ixoff];
+         }
+@@ -180,6 +180,7 @@
+   else {			/* No network, so use unit hydrograph method */
+     for (y = 0; y < Map->NY; y++) {
+-      for (x = 0; x < Map->NX; x++) {
+-        if (INBASIN(TopoMap[y][x].Mask)) {
++      for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++        x=basin_index.column[pos];
++        {
+           TravelTime = (int)TopoMap[y][x].Travel;
+           if (TravelTime != 0) {

@@ -1,0 +1,326 @@
+diff --git a/DHSVM/sourcecode/channel_index.h b/DHSVM/sourcecode/channel_index.h
+new file mode 100644
+--- /dev/null
++++ b/DHSVM/sourcecode/channel_index.h
+@@ -0,0 +1,27 @@
++#ifndef DHSVM_CHANNEL_INDEX_H
++#define DHSVM_CHANNEL_INDEX_H
++
++#include <limits.h>
++#include <stdlib.h>
++#include "channel.h"
++
++/* SegmentID is unsigned short. Keep the first matching segment exactly as
++   the linear search does, including for noncontiguous or repeated IDs.
++   Only the initialization pass owns this scratch index. */
++static Channel **channel_index_build(Channel *head)
++{
++  Channel **index = calloc((size_t)USHRT_MAX + 1, sizeof(*index));
++  if (index)
++    for (Channel *s = head; s; s = s->next)
++      if (!index[s->id])
++        index[s->id] = s;
++  return index;
++}
++
++static Channel *channel_index_find(Channel **index, Channel *head, SegmentID id)
++{
++  /* Preserve the existing diagnostics and fall back on allocation failure. */
++  return channel_find_segment(index ? index[id] : head, id);
++}
++
++#endif
+diff --git a/DHSVM/sourcecode/channel.c b/DHSVM/sourcecode/channel.c
+--- a/DHSVM/sourcecode/channel.c
++++ b/DHSVM/sourcecode/channel.c
+@@ -18,6 +18,7 @@
+ #include "errorhandler.h"
+ /* #include "DHSVMerror.h" */
+ #include "channel.h"
++#include "channel_index.h"
+ /* #include "constants.h" */
+ #include "tableio.h"
+ #include "settings.h"
+@@ -454,6 +455,7 @@
+ 
+   table_close();
+ 
++  Channel **index = channel_index_build(head);
+   /* find segment outlet segments, if
+   specified */
+ 
+@@ -461,7 +463,7 @@
+     int outid = (int) current->outlet;
+ 
+     if (outid != 0) {
+-      current->outlet = channel_find_segment(head, outid);
++      current->outlet = channel_index_find(index, head, outid);
+       if (current->outlet == NULL) {
+         error_handler(ERRHDL_ERROR,
+           "%s: cannot find outlet (%d) for segment %d",
+@@ -471,6 +473,7 @@
+     }
+   }
+ 
++  free(index);
+   table_errors += err;
+ 
+   error_handler(ERRHDL_STATUS,
+diff --git a/DHSVM/sourcecode/channel_grid.c b/DHSVM/sourcecode/channel_grid.c
+--- a/DHSVM/sourcecode/channel_grid.c
++++ b/DHSVM/sourcecode/channel_grid.c
+@@ -20,6 +20,7 @@
+ #include <string.h>
+ 
+ #include "channel_grid.h"
++#include "channel_index.h"
+ #include "tableio.h"
+ #include "errorhandler.h"
+ #include "settings.h"
+@@ -212,6 +213,7 @@
+   }
+ 
+   map = channel_grid_create_map(Map->NX, Map->NY);
++  Channel **index = channel_index_build(net);
+ 
+   done = FALSE;
+   while (!done) {
+@@ -285,8 +287,7 @@
+           switch (i) {
+           case 2:
+             if ((cell->channel =
+-                 channel_find_segment(net,
+-                                      map_fields[i].value.integer)) == NULL) {
++                 channel_index_find(index, net, map_fields[i].value.integer)) == NULL) {
+               error_handler(ERRHDL_ERROR,
+                             "%s, line %d: unable to locate segment %d", file,
+                             table_lineno(), map_fields[i].value.integer);
+@@ -342,6 +343,7 @@
+     }
+   }
+ 
++  free(index);
+   table_errors += err;
+   error_handler(ERRHDL_STATUS,
+ 		"channel_grid_read_map: %s: %d errors, %d warnings",
+diff --git a/DHSVM/sourcecode/InitNetwork.c b/DHSVM/sourcecode/InitNetwork.c
+--- a/DHSVM/sourcecode/InitNetwork.c
++++ b/DHSVM/sourcecode/InitNetwork.c
+@@ -26,6 +26,144 @@
+ #include "soilmoisture.h"
+ #include "DHSVMChannel.h"
+ #include "ParallelDHSVM.h"
++#include <ga-mpi.h>
++#include <string.h>
++#include <ctype.h>
++#include <limits.h>
++
++static void drain_failure(const char *reason, const char *file)
++{
++  fprintf(stderr, "InitNetwork rank %d: %s (%s)\n", ParallelRank(), reason, file);
++  MPI_Abort(GA_MPI_Comm(), 63);
++  abort();
++}
++
++/* Keep the decimal integer and whitespace grammar of the four %d fields.
++   Use buffered bytes so the single reader does not pay a scanf call per
++   cell. Accept signed input, CRLF, and a final record without a newline. */
++typedef struct {
++  FILE *stream;
++  size_t position, length;
++  unsigned char bytes[65536];
++} DrainInput;
++
++static int drain_byte(DrainInput *in)
++{
++  if (in->position == in->length) {
++    in->length = fread(in->bytes, 1, sizeof(in->bytes), in->stream);
++    in->position = 0;
++    if (!in->length) return EOF;
++  }
++  return in->bytes[in->position++];
++}
++
++static int drain_field(DrainInput *in, int *out)
++{
++  int c;
++  do c = drain_byte(in); while (isspace(c));
++  int negative = c == '-';
++  if (negative || c == '+') c = drain_byte(in);
++  if (c < '0' || c > '9') return 0;
++  unsigned value = 0, limit = (unsigned)INT_MAX + negative;
++  do {
++    unsigned digit = c - '0';
++    if (value > (limit-digit)/10) return 0;
++    value = 10*value + digit;
++    c = drain_byte(in);
++  } while (c >= '0' && c <= '9');
++  if (c != EOF) --in->position;
++  *out = value > INT_MAX ? INT_MIN : negative ? -(int)value : (int)value;
++  return 1;
++}
++
++/* Sources are global (row, column) followed by global target (row, column).
++   Search the previous tile first since the file is normally in raster order. */
++static int source_owner(const int *rect, int n, int last, int x, int y)
++{
++  for (int i = -1; i < n; ++i) {
++    int r = i < 0 ? last : i;
++    const int *p = rect + 4*r;
++    if (x >= p[0] && x < p[2] && y >= p[1] && y < p[3])
++      return r;
++  }
++  return -1;
++}
++
++/* Parse once on rank zero and scatter only the local rows. Both scratch
++   storage and MPI counts are bounded independently of the watershed size.
++   Preserve record order within every receiving tile. */
++static void distribute_drains(MAPSIZE *map, TOPOPIX **topo, const char *file)
++{
++  enum { BATCH = 65536 };
++  MPI_Comm comm = GA_MPI_Comm();
++  int rank = ParallelRank(), n = ParallelSize(), last = 0;
++  int local[4] = {map->OffsetX, map->OffsetY,
++                  map->OffsetX + map->NX, map->OffsetY + map->NY};
++  int *rect = NULL, *counts = NULL, *starts = NULL, *next = NULL;
++  int *send = NULL, *owners = NULL;
++  int *rows = malloc(4*BATCH*sizeof(int));
++  DrainInput input;
++  input.position = input.length = 0;
++  if (!rows) drain_failure("out of memory", file);
++  if (rank == 0) {
++    input.stream = fopen(file, "rb");
++    if (!input.stream) drain_failure("cannot open impervious routing file", file);
++    rect = calloc((size_t)n*4, sizeof(int));
++    counts = calloc(n, sizeof(int));
++    starts = calloc(n, sizeof(int));
++    next = calloc(n, sizeof(int));
++    owners = malloc(BATCH*sizeof(int));
++    send = malloc(4*BATCH*sizeof(int));
++    if (!rect || !counts || !starts || !next || !owners || !send)
++      drain_failure("out of memory", file);
++  }
++  MPI_Gather(local, 4, MPI_INT, rect, 4, MPI_INT, 0, comm);
++
++  for (int left = map->AllCells; left > 0; left -= BATCH) {
++    int size = left < BATCH ? left : BATCH, received = 0;
++    if (rank == 0) {
++      memset(counts, 0, (size_t)n*sizeof(int));
++      for (int i = 0; i < size; ++i) {
++        int *p = rows + 4*i;
++        for (int j = 0; j < 4; ++j)
++          if (!drain_field(&input, p+j))
++            drain_failure("invalid or truncated impervious routing record", file);
++        int r = source_owner(rect, n, last, p[1], p[0]);
++        owners[i] = r;
++        if (r >= 0) {
++          counts[r] += 4;
++          last = r;
++        }
++      }
++      int offset = 0;
++      for (int r = 0; r < n; ++r) {
++        next[r] = starts[r] = offset;
++        offset += counts[r];
++      }
++      for (int i = 0; i < size; ++i) {
++        int r = owners[i];
++        if (r < 0) continue; /* nonlocal on all ranks, as in Global2Local */
++        memcpy(send + next[r], rows + 4*i, 4*sizeof(int));
++        next[r] += 4;
++      }
++    }
++    MPI_Scatter(counts, 1, MPI_INT, &received, 1, MPI_INT, 0, comm);
++    MPI_Scatterv(send, counts, starts, MPI_INT, rows, received, MPI_INT, 0, comm);
++    for (int i = 0; i < received; i += 4) {
++      int y = rows[i] - map->OffsetY, x = rows[i+1] - map->OffsetX;
++      topo[y][x].drains_y = rows[i+2];
++      topo[y][x].drains_x = rows[i+3];
++    }
++  }
++  if (rank == 0) fclose(input.stream);
++  free(rows);
++  free(rect);
++  free(counts);
++  free(starts);
++  free(next);
++  free(owners);
++  free(send);
++}
+ 
+  /*****************************************************************************
+    Function name: InitNetwork()
+@@ -158,6 +296,11 @@
+     if (VType[i].ImpervFrac > 0.0)
+       doimpervious = 1;
+ 
++  if (doimpervious && ParallelSize() > 1) {
++    distribute_drains(Map, TopoMap, Options->ImperviousFilePath);
++    return;
++  }
++
+   if (doimpervious) {
+     if (!(inputfile = fopen(Options->ImperviousFilePath, "rt"))) {
+       fprintf(stderr,
+@@ -177,47 +320,22 @@
+       ReportError(Options->ImperviousFilePath, 3);
+     }
+ 
+-    /* when the impervious surface routing file is read by multiple
+-       processes, indexes cannot be checked as they are when the
+-       entire domain is on one process; so, run serial to check before
+-       using in parallel */
+-
+-    /* Is this really the best approach for reading this information */
+-
+-    if (ParallelSize() == 1) {
+-      for (y = 0; y < Map->NY; y++) {
+-        for (x = 0; x < Map->NX; x++) {
+-          if (INBASIN(TopoMap[y][x].Mask)) {
+-            if (fscanf(inputfile, "%d %d %d %d \n", &sy, &sx, &miny, &minx) !=
+-                EOF) {
+-              TopoMap[y][x].drains_x = minx;
+-              TopoMap[y][x].drains_y = miny;
+-            }
+-            else {
+-              ReportError(Options->ImperviousFilePath, 63);
+-            }
+-                                /* indexing check */
+-            if (sx != x || sy != y) {
+-              ReportError(Options->ImperviousFilePath, 64);
+-            }
+-          }
+-        }
+-      }
+-    } else {
+-                                /* there is supposed to be a line for
+-                                   each active cell in the domain (for
+-                                   some reason), so let's read that
+-                                   many lines */
+-
+-      for (i = 0; i < Map->AllCells; ++i) {
+-        if (fscanf(inputfile, "%d %d %d %d \n", &sy, &sx, &miny, &minx) != EOF) {
+-          if (Global2Local(Map, sx, sy, &x, &y)) {
+-                                /* NOTE minx, miny are global indexes */
++    /* Preserve the original single-rank source-order check. */
++    for (y = 0; y < Map->NY; y++) {
++      for (x = 0; x < Map->NX; x++) {
++        if (INBASIN(TopoMap[y][x].Mask)) {
++          if (fscanf(inputfile, "%d %d %d %d \n", &sy, &sx, &miny, &minx) !=
++              EOF) {
+             TopoMap[y][x].drains_x = minx;
+             TopoMap[y][x].drains_y = miny;
+           }
+-        } else {
+-          ReportError(Options->ImperviousFilePath, 63);
++          else {
++            ReportError(Options->ImperviousFilePath, 63);
++          }
++                              /* indexing check */
++          if (sx != x || sy != y) {
++            ReportError(Options->ImperviousFilePath, 64);
++          }
+         }
+       }
+     }

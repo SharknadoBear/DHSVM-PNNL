@@ -1,0 +1,667 @@
+diff --git a/DHSVM/sourcecode/data.h b/DHSVM/sourcecode/data.h
+--- a/DHSVM/sourcecode/data.h
++++ b/DHSVM/sourcecode/data.h
+@@ -189,6 +189,20 @@
+   MET Data;
+   int localuse;
+ } METLOCATION;
++
++#define DHSVM_SPARSE_METWEIGHTS 1
++/* Dense for NEAREST/INVDIST. VARCRESS stores only positive byte weights
++   in original station order, indexed by row-major local cell offsets. */
++typedef struct {
++  int station;
++  uchar weight;
++} METCONTRIB;
++
++typedef struct {
++  uchar ***dense;
++  size_t *offset;
++  METCONTRIB *entry;
++} METWEIGHTS;
+ 
+ typedef struct {
+   int utmzone;                  /* utm zone used as reference for all geospatial input */
+diff --git a/DHSVM/sourcecode/functions.h b/DHSVM/sourcecode/functions.h
+--- a/DHSVM/sourcecode/functions.h
++++ b/DHSVM/sourcecode/functions.h
+@@ -49,7 +49,7 @@
+ 			 float KsExponent, float DepthThresh);
+ 
+ void CalcWeights(METLOCATION *Station, int NStats, MAPSIZE *Map,
+-		 uchar **BasinMask, uchar ****WeightArray,
++		 uchar **BasinMask, METWEIGHTS *WeightArray,
+ 		 OPTIONSTRUCT *Options);
+ 
+ double ChannelCulvertSedFlow(int y, int x, CHANNEL * ChannelData, int i);
+@@ -129,7 +129,7 @@
+ void InitInFiles(INPUTFILES *InFiles);
+ 
+ void InitInterpolationWeights(MAPSIZE *Map, OPTIONSTRUCT *Options,
+-			      TOPOPIX **TopoMap, uchar ****MetWeights,
++			      TOPOPIX **TopoMap, METWEIGHTS *MetWeights,
+ 			      METLOCATION *Stats, int NStats);
+ 
+ void InitMapDump(LISTPTR Input, MAPSIZE *GMap, MAPSIZE *Map, int MaxSoilLayers, 
+@@ -278,7 +278,7 @@
+  
+ PIXMET MakeLocalMetData(int y, int x, MAPSIZE *Map, int DayStep, int NDaySteps,
+ 			OPTIONSTRUCT *Options, int NStats, METLOCATION *Stat, 
+-      uchar *MetWeights, float LocalElev, PIXRAD *RadMap,
++      const METWEIGHTS *MetWeights, float LocalElev, PIXRAD *RadMap,
+ 			PRECIPPIX *PrecipMap, MAPSIZE *Radar, RADARPIX **RadarMap,
+ 			float **PrismMap, SNOWPIX *LocalSnow, 
+       CanopyGapStruct **Gap, VEGPIX *VegMap,
+diff --git a/DHSVM/sourcecode/MainDHSVM.c b/DHSVM/sourcecode/MainDHSVM.c
+--- a/DHSVM/sourcecode/MainDHSVM.c
++++ b/DHSVM/sourcecode/MainDHSVM.c
+@@ -66,8 +66,8 @@
+   int x;						/* row counter */
+   int y;						/* column counter */
+   int shade_offset;				/* a fast way of handling arraay position given the number of mm5 input options */
+-  int NStats;					/* Number of meteorological stations */
+-  uchar ***MetWeights = NULL;	/* 3D array with weights for interpolating meteorological variables between the stations */
++  int NStats = 0;					/* Number of meteorological stations */
++  METWEIGHTS MetWeights = {0};
+ 
+   int NGraphics;				/* number of graphics for X11 */
+   int *which_graphics;			/* which graphics for X11 */
+@@ -347,7 +347,7 @@
+ 		  if (Options.Shading)
+ 	        LocalMet =
+ 	        MakeLocalMetData(y, x, &Map, Time.DayStep, Time.NDaySteps, &Options, NStats,
+-			       Stat, MetWeights[y][x], TopoMap[y][x].Dem,
++			       Stat, &MetWeights, TopoMap[y][x].Dem,
+ 			       &(RadiationMap[y][x]), &(PrecipMap[y][x]), &Radar,
+ 			       RadarMap, PrismMap, &(SnowMap[y][x]),
+ 			       &(VegMap[y][x].Type), &(VegMap[y][x]), 
+@@ -358,7 +358,7 @@
+ 		  else
+ 	        LocalMet =
+ 	        MakeLocalMetData(y, x, &Map, Time.DayStep, Time.NDaySteps, &Options, NStats,
+-			       Stat, MetWeights[y][x], TopoMap[y][x].Dem,
++			       Stat, &MetWeights, TopoMap[y][x].Dem,
+ 			       &(RadiationMap[y][x]), &(PrecipMap[y][x]), &Radar,
+ 			       RadarMap, PrismMap, &(SnowMap[y][x]),
+ 			       &(VegMap[y][x].Type), &(VegMap[y][x]), 
+@@ -475,6 +475,23 @@
+ #endif
+ 
+   TIMING_TASK_END("Output", 1);
++
++  free(MetWeights.offset);
++  free(MetWeights.entry);
++  if (MetWeights.dense) {
++    for (y = 0; y < Map.NY; ++y) {
++      for (x = 0; x < Map.NX; ++x)
++        free(MetWeights.dense[y][x]);
++      free(MetWeights.dense[y]);
++    }
++    free(MetWeights.dense);
++  }
++  if (Stat) {
++    for (i = 0; i < NStats; ++i)
++      if (Stat[i].MetFile.FilePtr)
++        fclose(Stat[i].MetFile.FilePtr);
++    free(Stat);
++  }
+ 
+   DestroyChannel(&Options, &Map, &ChannelData);
+   if (Options.MM5) {
+diff --git a/DHSVM/sourcecode/Cressman.h b/DHSVM/sourcecode/Cressman.h
+new file mode 100644
+--- /dev/null
++++ b/DHSVM/sourcecode/Cressman.h
+@@ -0,0 +1,58 @@
++#ifndef DHSVM_CRESSMAN_H
++#define DHSVM_CRESSMAN_H
++
++/* Match the legacy two-loop exchange sort, including equal distances.
++   Pass zero puts a global maximum at zero and permutes later records.
++   In every following pass i the maximum moves to i by comparison i-1.
++   Later comparisons cannot swap, and the first k positions never depend
++   on swaps at j >= k. A stable top-k sort would change ties. */
++static int CressmanWeights(double *distance, int *id, double *raw, int count,
++                           int limit, METCONTRIB *out)
++{
++  int i, j, used = 0;
++  double radius, sum = 0.0;
++  int k = count < limit ? count : limit;
++
++  for (i = 0; i < count; ++i)
++    id[i] = i;
++  for (i = 0; i < count; ++i) {
++    int stop = i == 0 ? count : (i < k ? i : k);
++    if (i >= k && distance[i] >= distance[k-1])
++      continue;
++    for (j = 0; j < stop; ++j) {
++      if (distance[j] > distance[i]) {
++        double d = distance[i];
++        int index = id[i];
++        distance[i] = distance[j];
++        id[i] = id[j];
++        distance[j] = d;
++        id[j] = index;
++      }
++    }
++  }
++
++  /* Keep the reference's actual radius rule, independent of CressRadius. */
++  radius = distance[0] * 2.0;
++  if (radius < 1.0)
++    radius = 1.0;
++  for (i = 0; i < k && distance[i] < radius; ++i) {
++    raw[i] = (radius * radius - distance[i] * distance[i]) /
++             (radius * radius + distance[i] * distance[i]);
++    sum += raw[i];
++  }
++  k = i;
++  for (i = 0; i < k; ++i) {
++    uchar byte = (uchar)Round(raw[i] / sum * MAXUCHAR);
++    if (!byte)
++      continue;
++    /* Accumulate meteorological fields in directory order, not distance order. */
++    for (j = used; j > 0 && out[j-1].station > id[i]; --j)
++      out[j] = out[j-1];
++    out[j].station = id[i];
++    out[j].weight = byte;
++    ++used;
++  }
++  return used;
++}
++
++#endif
+diff --git a/DHSVM/sourcecode/CalcWeights.c b/DHSVM/sourcecode/CalcWeights.c
+--- a/DHSVM/sourcecode/CalcWeights.c
++++ b/DHSVM/sourcecode/CalcWeights.c
+@@ -25,6 +25,72 @@
+ #include "DHSVMerror.h"
+ #include "functions.h"
+ #include "ParallelDHSVM.h"
++#include "Cressman.h"
++
++static void SparseCressman(METLOCATION *stations, int n, MAPSIZE *map,
++                           uchar **mask, METWEIGHTS *weights, OPTIONSTRUCT *options)
++{
++  int x, y, i, used, total, local = 0;
++  int k = options->CressStations < n ? options->CressStations : n;
++  size_t cells = (size_t)map->NX * map->NY;
++  size_t active = 0, next = 0, pixel = 0;
++  double *distance, *raw;
++  int *id, *errors;
++  COORD loc;
++
++  if (n <= 0 || options->CressStations < 2 || options->CressRadius < 2)
++    ReportError("CalcWeights.c", 42);
++  for (y = 0; y < map->NY; ++y)
++    for (x = 0; x < map->NX; ++x)
++      if (INBASIN(mask[y][x]))
++        ++active;
++
++  if (active > (size_t)-1 / k)
++    ReportError("CalcWeights()", 1);
++  weights->offset = calloc(cells + 1, sizeof(*weights->offset));
++  weights->entry = calloc(active ? active * k : 1, sizeof(*weights->entry));
++  distance = calloc(n, sizeof(*distance));
++  id = calloc(n, sizeof(*id));
++  raw = calloc(k, sizeof(*raw));
++  errors = calloc((size_t)k + 1, sizeof(*errors));
++  if (!weights->offset || !weights->entry || !distance || !id || !raw || !errors)
++    ReportError("CalcWeights()", 1);
++
++  for (i = 0; i < n; ++i)
++    stations[i].localuse = 0;
++  for (y = 0; y < map->NY; ++y) {
++    for (x = 0; x < map->NX; ++x, ++pixel) {
++      weights->offset[pixel] = next;
++      if (!INBASIN(mask[y][x]))
++        continue;
++      Local2Global(map, x, y, &loc.E, &loc.N);
++      for (i = 0; i < n; ++i)
++        distance[i] = CalcDistance(&stations[i].Loc, &loc);
++      used = CressmanWeights(distance, id, raw, n, k, weights->entry + next);
++      total = 0;
++      for (i = 0; i < used; ++i) {
++        const METCONTRIB *item = &weights->entry[next++];
++        total += item->weight;
++        stations[item->station].localuse = 1;
++      }
++      if (total < 250 || total > 260)
++        ++errors[used];
++    }
++  }
++  weights->offset[cells] = next;
++  for (i = 0; i <= k; ++i)
++    if (errors[i])
++      printf("%d: %d local pixels outside weight tolerance with %d stations\n",
++             ParallelRank(), errors[i], i);
++  for (i = 0; i < n; ++i)
++    local += stations[i].localuse;
++  printf("%d: %d of %d met stations used locally, %zu nonzero weights\n",
++         ParallelRank(), local, n, next);
++  free(errors);
++  free(distance);
++  free(raw);
++  free(id);
++}
+ 
+  /*****************************************************************************
+    Function name: CalcWeights()
+@@ -39,7 +105,7 @@
+      int NX               - Number of pixels in East - West direction
+      int NY               - Number of pixels in North - South direction
+      uchar ** BasinMask   - BasinMask
+-     uchar ***WeightArray - 3D array with interpolation weights
++     METWEIGHTS *weights  - local interpolation weights
+ 
+    Returns      :  void
+ 
+@@ -50,7 +116,7 @@
+    Comments     :
+  *****************************************************************************/
+ void CalcWeights(METLOCATION * Station, int NStats, MAPSIZE *Map,
+-  uchar ** BasinMask, uchar **** WeightArray,
++  uchar ** BasinMask, METWEIGHTS *weights,
+   OPTIONSTRUCT * Options)
+ {
+   double *Weights;		/* Array with weights for all stations */
+@@ -59,8 +125,7 @@
+   double Denominator;		/* Sum of 1/Distance^2 */
+   double mindistance;
+   double avgdistance;
+-  double tempdistance;
+-  double cr, crt;
++  uchar ****WeightArray = &weights->dense;
+   int totalweight;
+   int y;			/* Counter for rows */
+   int x;			/* Counter for columns */
+@@ -70,8 +135,12 @@
+   int *stat;
+   int tempid;
+   int closest;
+-  int crstat;
+   COORD Loc;			/* Location of current point */
++
++  if (Options->Interpolation == VARCRESS) {
++    SparseCressman(Station, NStats, Map, BasinMask, weights, Options);
++    return;
++  }
+ 
+   /* Allocate memory for a 3 dimensional array */
+ 
+@@ -183,68 +252,6 @@
+     }
+   }
+ 
+-  if (Options->Interpolation == VARCRESS) {
+-
+-    /* this next scheme is a variable radius cressman */
+-    /* find the distance to the nearest station */
+-    /* make a decision based on the maximum allowable radius, cr */
+-    /* and the distance to the closest station */
+-    /* while limiting the number of interpolation stations to three */
+-    cr = (double)Options->CressRadius;
+-    if (cr < 2)
+-      ReportError("CalcWeights.c", 42);
+-    crstat = Options->CressStations;
+-    if (crstat < 2)
+-      ReportError("CalcWeights.c", 42);
+-    for (y = 0; y < Map->NY; y++) {
+-      for (x = 0; x < Map->NX; x++) {
+-        Local2Global(Map, x, y, &Loc.E, &Loc.N);
+-        if (INBASIN(BasinMask[y][x])) {	/*we are inside the basin mask */
+-          /* find the distance to nearest station */
+-          for (i = 0; i < NStats; i++) {
+-            Distance[i] = CalcDistance(&(Station[i].Loc), &Loc);
+-            stationid[i] = i;
+-          }
+-          /* got distances for each station */
+-          /* now sort the list by distance */
+-          for (i = 0; i < NStats; i++) {
+-            for (j = 0; j < NStats; j++) {
+-              if (Distance[j] > Distance[i]) {
+-                tempdistance = Distance[i];
+-                tempid = stationid[i];
+-                Distance[i] = Distance[j];
+-                stationid[i] = stationid[j];
+-                Distance[j] = tempdistance;
+-                stationid[j] = tempid;
+-              }
+-            }
+-          }
+-
+-          crt = Distance[0] * 2.0;
+-          if (crt < 1.0)
+-            crt = 1.0;
+-          for (i = 0, Denominator = 0; i < NStats; i++) {
+-            if (i < crstat && Distance[i] < crt) {
+-              InvDist2[i] =
+-                (crt * crt - Distance[i] * Distance[i]) /
+-                (crt * crt + Distance[i] * Distance[i]);
+-              Denominator += InvDist2[i];
+-            }
+-            else
+-              InvDist2[i] = 0.0;
+-          }
+-
+-          for (i = 0; i < NStats; i++)
+-            (*WeightArray)[y][x][stationid[i]] =
+-            (uchar)Round(InvDist2[i] / Denominator * MAXUCHAR);
+-
+-          /*at this point all weights have been assigned to one or more stations */
+-
+-        }
+-      }
+-    }
+-  }
+-
+   /*check that all weights add up to MAXUCHAR */
+   /* and output some stats on the interpolation field */
+ 
+diff --git a/DHSVM/sourcecode/InitMetSources.c b/DHSVM/sourcecode/InitMetSources.c
+--- a/DHSVM/sourcecode/InitMetSources.c
++++ b/DHSVM/sourcecode/InitMetSources.c
+@@ -18,6 +18,7 @@
+  * $Id: InitMetSources.c,v3.1.2 2013/10/28 ning Exp $
+  */
+ 
++#include <limits.h>
+ #include <math.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -222,6 +223,102 @@
+   }
+ }
+ 
++/* Rank zero owns directory order. Broadcast coordinates, not FILE pointers.
++   Batch the mask query before opening any files. Gridded VARCRESS only
++   opens the streams needed by this rank after weights are known. */
++typedef struct {
++  float lat, lon;
++} GridPoint;
++
++static int MaskedGridCatalog(const GRID *grid, MAPSIZE *global, MAPSIZE *map,
++                             TOPOPIX **topo, METLOCATION *stations)
++{
++  GridPoint *points = NULL;
++  int *inside;
++  int count = 0, i, k, x, y;
++  float north, east;
++  COORD *loc;
++
++  if (ParallelRank() == 0) {
++    DIR *dir = opendir(grid->filepath);
++    struct dirent *ent;
++    size_t prefix = strlen(grid->fileprefix);
++    int capacity = 0;
++    if (!dir)
++      count = -1;
++    while (dir && (ent = readdir(dir)) != NULL) {
++      float lat, lon;
++      char extra;
++      if (strncmp(ent->d_name, grid->fileprefix, prefix) ||
++          sscanf(ent->d_name + prefix, "_%f_%f%c", &lat, &lon, &extra) != 2 ||
++          !isfinite(lat) || !isfinite(lon))
++        continue;
++      if (count == capacity) {
++        GridPoint *more;
++        if ((size_t)capacity > INT_MAX / (2 * sizeof(*points))) {
++          count = -1;
++          break;
++        }
++        capacity = capacity ? capacity * 2 : 128;
++        more = realloc(points, (size_t)capacity * sizeof(*points));
++        if (!more) {
++          count = -1;
++          break;
++        }
++        points = more;
++      }
++      points[count].lat = lat;
++      points[count++].lon = lon;
++    }
++    if (dir)
++      closedir(dir);
++  }
++
++  GA_Brdcst(&count, sizeof(count), 0);
++  if (count < 0)
++    ReportError(grid->filepath, 3);
++  if (!count)
++    ReportError("InitGridMet", 69);
++  if (ParallelRank() != 0)
++    points = calloc(count, sizeof(*points));
++  inside = calloc(count, sizeof(*inside));
++  loc = calloc(count, sizeof(*loc));
++  if (!points || !inside || !loc)
++    ReportError("InitGridMet", 1);
++  GA_Brdcst(points, (int)(sizeof(*points) * count), 0);
++  for (i = 0; i < count; ++i) {
++    deg2utm(points[i].lat, points[i].lon, &east, &north, grid->utmzone);
++    loc[i].N = Round(((global->Yorig - 0.5 * global->DY) - north) / global->DY);
++    loc[i].E = Round((east - (global->Xorig + 0.5 * global->DX)) / global->DX);
++    if (loc[i].N >= 0 && loc[i].N < global->NY && loc[i].E >= 0 && loc[i].E < global->NX &&
++        Global2Local(map, loc[i].E, loc[i].N, &x, &y))
++      inside[i] = INBASIN(topo[y][x].Mask) ? 1 : 0;
++  }
++  GA_Igop(inside, count, "+");
++  for (i = 0, k = 0; i < count; ++i) {
++    METLOCATION *s;
++    int length;
++    if (!inside[i])
++      continue;
++    if (k >= grid->NGrids)
++      ReportError("NUMBER OF GRIDS", 51);
++    s = &stations[k++];
++    s->Loc = loc[i];
++    snprintf(s->Name, sizeof(s->Name), "data_%f_%f\n", points[i].lat, points[i].lon);
++    length = snprintf(s->MetFile.FileName, sizeof(s->MetFile.FileName), "%s%s_%.*f_%.*f",
++                      grid->filepath, grid->fileprefix, grid->Decimal, points[i].lat,
++                      grid->Decimal, points[i].lon);
++    if (length < 0 || (size_t)length >= sizeof(s->MetFile.FileName))
++      ReportError(grid->filepath, 3);
++  }
++  free(inside);
++  free(loc);
++  free(points);
++  if (!k)
++    ReportError("InitGridMet", 69);
++  return k;
++}
++
+ /*******************************************************************************
+ Function name: InitGridMet()
+ 
+@@ -310,6 +407,15 @@
+   /* Allocate memory for the stations */
+   if (!(*Stat = (METLOCATION *)calloc(Grid->NGrids, sizeof(METLOCATION))))
+     ReportError(Routine, 1);
++
++  if (Options->Interpolation == VARCRESS && !Options->Outside &&
++      !Options->MM5 && !Options->QPF) {
++    *NStats = MaskedGridCatalog(Grid, GMap, Map, TopoMap, *Stat);
++    if (ParallelRank() == 0)
++      printf("Final number of stations in bounding box is %d \n", *NStats);
++    free(Grid);
++    return;
++  }
+ 
+   /* define the format of file input */
+   sprintf(junk, "%s_%%f_%%f", Grid->fileprefix);
+diff --git a/DHSVM/sourcecode/InitInterpolationWeights.c b/DHSVM/sourcecode/InitInterpolationWeights.c
+--- a/DHSVM/sourcecode/InitInterpolationWeights.c
++++ b/DHSVM/sourcecode/InitInterpolationWeights.c
+@@ -26,22 +26,26 @@
+    InitInterpolationWeights()
+  *****************************************************************************/
+ void InitInterpolationWeights(MAPSIZE *Map, OPTIONSTRUCT *Options,
+-  TOPOPIX **TopoMap, uchar ****MetWeights, METLOCATION *Stats, int NStats)
++  TOPOPIX **TopoMap, METWEIGHTS *weights, METLOCATION *Stats, int NStats)
+ {
+   const char *Routine = "InitInterpolationWeights";
+   uchar **BasinMask;
++  uchar ****MetWeights = &weights->dense;
+   int x;			/* counter */
+   int y;			/* counter */
+   int i;
+ 
+-  if (Options->GRIDMET) {
+-    for (i = 0; i < NStats; i++) {
+-      Stats[i].Elev = 0.0;
+-      if (Global2Local(Map, Stats[i].Loc.E, Stats[i].Loc.N, &x, &y)) {
+-        Stats[i].Elev = TopoMap[y][x].Dem;
+-      }
+-      GA_Fgop(&Stats[i].Elev, 1, "+");
+-    }
++  if (Options->GRIDMET && NStats > 0) {
++    float *elev = calloc(NStats, sizeof(*elev));
++    if (!elev)
++      ReportError(Routine, 1);
++    for (i = 0; i < NStats; ++i)
++      if (Global2Local(Map, Stats[i].Loc.E, Stats[i].Loc.N, &x, &y))
++        elev[i] = TopoMap[y][x].Dem;
++    GA_Fgop(elev, NStats, "+");
++    for (i = 0; i < NStats; ++i)
++      Stats[i].Elev = elev[i];
++    free(elev);
+   }
+ 
+   if (Options->MM5 == TRUE && Options->QPF == FALSE) {
+@@ -68,7 +72,22 @@
+       for (x = 0; x < Map->NX; x++)
+         BasinMask[y][x] = TopoMap[y][x].Mask;
+ 
+-    CalcWeights(Stats, NStats, Map, BasinMask, MetWeights, Options);
++    CalcWeights(Stats, NStats, Map, BasinMask, weights, Options);
++    if (Options->GRIDMET && weights->offset) {
++      int failed = 0;
++      for (i = 0; i < NStats; ++i) {
++        if (Stats[i].localuse && !Stats[i].MetFile.FilePtr) {
++          Stats[i].MetFile.FilePtr = fopen(Stats[i].MetFile.FileName, "r");
++          if (!Stats[i].MetFile.FilePtr) {
++            fprintf(stderr, "%d: cannot open %s\n", ParallelRank(), Stats[i].MetFile.FileName);
++            failed = 1;
++          }
++        }
++      }
++      GA_Igop(&failed, 1, "+");
++      if (failed)
++        ReportError("gridded meteorological input", 3);
++    }
+ 
+     ParallelBarrier();
+     ParallelBarrier();
+diff --git a/DHSVM/sourcecode/MakeLocalMetData.c b/DHSVM/sourcecode/MakeLocalMetData.c
+--- a/DHSVM/sourcecode/MakeLocalMetData.c
++++ b/DHSVM/sourcecode/MakeLocalMetData.c
+@@ -39,7 +39,7 @@
+ unsigned char PrecipType
+ int NStats
+ METLOCATION *Stat
+-uchar *MetWeights
++const METWEIGHTS *weights
+ float LocalElev
+ RADCLASSPIX *RadMap 
+ PRECIPPIX *PrecipMap
+@@ -57,7 +57,7 @@
+ *****************************************************************************/
+ PIXMET MakeLocalMetData(int y, int x, MAPSIZE *Map, int DayStep, int NDaySteps,
+                         OPTIONSTRUCT *Options, int NStats,
+-                        METLOCATION *Stat, uchar *MetWeights,
++                        METLOCATION *Stat, const METWEIGHTS *weights,
+                         float LocalElev, PIXRAD *RadMap,
+                         PRECIPPIX *PrecipMap, MAPSIZE *Radar,
+                         RADARPIX **RadarMap, float **PrismMap,
+@@ -80,7 +80,18 @@
+   int WindDirection = 0;	/* Direction of model wind */
+   PIXMET LocalMet;		/* local met data */
+ 
++  int p, count = NStats;
++  const uchar *dense = NULL;
++  const METCONTRIB *entry = NULL;
++
+   TIMING_TASK_START("Make new met data", 2);
++  if (weights->offset) {
++    size_t cell = (size_t)y * Map->NX + x;
++    count = (int)(weights->offset[cell+1] - weights->offset[cell]);
++    entry = weights->entry + weights->offset[cell];
++  } else {
++    dense = weights->dense[y][x];
++  }
+ 
+   LocalMet.Tair = 0.0;
+   LocalMet.Rh = 0.0;
+@@ -93,8 +104,8 @@
+ 
+   if (Options->MM5 == TRUE && Options->QPF == TRUE) {
+     WeightSum = 0.0;
+-    for (i = 0; i < NStats; i++)
+-      WeightSum += (float) MetWeights[i];
++    for (p = 0; p < count; ++p)
++      WeightSum += (float)(entry ? entry[p].weight : dense[p]);
+   }
+ 
+   if (Options->MM5 == TRUE) {
+@@ -126,18 +137,25 @@
+   }
+   else {			/* MM5 is false and we need to interpolate the basic met records */
+     WeightSum = 0.0;
+-    for (i = 0; i < NStats; i++) {
+-      if (Stat[i].localuse) {
+-        WeightSum += (float) MetWeights[i];
+-        if (Options->WindSource == MODEL && Stat[i].IsWindModelLocation) {
++    for (p = 0; p < count; ++p) {
++      i = entry ? entry[p].station : p;
++      if (Stat[i].localuse)
++        WeightSum += (float)(entry ? entry[p].weight : dense[p]);
++    }
++    /* A model wind station can have zero interpolation weight in this cell. */
++    if (Options->WindSource == MODEL) {
++      for (i = 0; i < NStats; ++i) {
++        if (Stat[i].localuse && Stat[i].IsWindModelLocation) {
+           ScaleWind = Stat[i].Data.Wind;
+           WindDirection = Stat[i].Data.WindDirection;
+         }
+       }
+     }
+-    for (i = 0; i < NStats; i++) {
+-      if (Stat[i].localuse && MetWeights[i] > 0) {
+-        CurrentWeight = ((float) MetWeights[i]) / WeightSum;
++    for (p = 0; p < count; ++p) {
++      uchar byte = entry ? entry[p].weight : dense[p];
++      i = entry ? entry[p].station : p;
++      if (Stat[i].localuse && byte > 0) {
++        CurrentWeight = ((float) byte) / WeightSum;
+         LocalMet.Tair += CurrentWeight *
+           LapseT(Stat[i].Data.Tair, Stat[i].Elev, LocalElev,
+                  Stat[i].Data.TempLapse);
+@@ -239,9 +257,11 @@
+       PrecipMap->Precip = 0.0;
+       PrecipMap->SnowFall = 0.0;
+ 	  PrecipMap->RainFall = 0.0;
+-      for (i = 0; i < NStats; i++) {
+-        if (Stat[i].localuse && MetWeights[i] > 0) {
+-          CurrentWeight = ((float) MetWeights[i]) / WeightSum;
++      for (p = 0; p < count; ++p) {
++        uchar byte = entry ? entry[p].weight : dense[p];
++        i = entry ? entry[p].station : p;
++        if (Stat[i].localuse && byte > 0) {
++          CurrentWeight = ((float) byte) / WeightSum;
+           if (Options->PrecipLapse == MAP)
+             PrecipMap->Precip += CurrentWeight *
+               LapsePrecip(Stat[i].Data.Precip, 0, 1, PrecipLapseMap[y][x], precipMultiplier);
+@@ -260,9 +280,11 @@
+     }
+     else if (Options->PrecipType == STATION && Options->Prism == TRUE) {
+       PrecipMap->Precip = 0.0;
+-      for (i = 0; i < NStats; i++) {
+-        if (Stat[i].localuse && MetWeights[i] > 0) {
+-          CurrentWeight = ((float) MetWeights[i]) / WeightSum;
++      for (p = 0; p < count; ++p) {
++        uchar byte = entry ? entry[p].weight : dense[p];
++        i = entry ? entry[p].station : p;
++        if (Stat[i].localuse && byte > 0) {
++          CurrentWeight = ((float) byte) / WeightSum;
+           /* this is the real prism interpolation */
+           /* note that X = position from left  boundary, ie # of columns */
+           /* note that Y = position from upper boundary, ie # of rows   */

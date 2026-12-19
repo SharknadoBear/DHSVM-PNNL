@@ -1,0 +1,206 @@
+diff --git a/DHSVM/sourcecode/raster_scatter.h b/DHSVM/sourcecode/raster_scatter.h
+new file mode 100644
+--- /dev/null
++++ b/DHSVM/sourcecode/raster_scatter.h
+@@ -0,0 +1,130 @@
++#ifndef DHSVM_RASTER_SCATTER_H
++#define DHSVM_RASTER_SCATTER_H
++
++#include <limits.h>
++#include <stddef.h>
++#include <stdlib.h>
++#include <string.h>
++#include <mpi.h>
++#include "MapSize.h"
++
++/* Layout descriptors are packed as eight ints. Only the root stores all
++   descriptors. Positive, disjoint rectangles with the full area are an
++   exact cover, regardless of rank order or T-junctions along tile edges. */
++enum { RX, RY, RW, RH, RGW, RGH, RTYPE, RMIRROR, RFIELDS };
++
++static int raster_cover(const int *rect, int n, int *stripes)
++{
++  const int nx = rect[RGW], ny = rect[RGH];
++  if (nx <= 0 || ny <= 0) return 0;
++  long long area = (long long)nx * ny;
++  *stripes = 1;
++  for (int r = 0; r < n; ++r) {
++    const int *a = rect + r*RFIELDS;
++    if (a[RMIRROR] || a[RGW] != nx || a[RGH] != ny || a[RTYPE] != rect[RTYPE] ||
++        a[RW] <= 0 || a[RH] <= 0 || a[RX] < 0 || a[RY] < 0 ||
++        a[RX] > nx-a[RW] || a[RY] > ny-a[RH]) return 0;
++    area -= (long long)a[RW]*a[RH];
++    if (area < 0) return 0;
++    if (a[RW] != nx) *stripes = 0;
++    for (int s = 0; s < r; ++s) {
++      const int *b = rect + s*RFIELDS;
++      if (a[RX] < b[RX]+b[RW] && b[RX] < a[RX]+a[RW] &&
++          a[RY] < b[RY]+b[RH] && b[RY] < a[RY]+a[RH]) return 0;
++    }
++  }
++  return area == 0;
++}
++
++/* Count rows in the intersection of a tile and [lo,hi). */
++static int raster_rows(const int *r, int lo, int hi, int *first)
++{
++  *first = r[RY] > lo ? r[RY] : lo;
++  int end = r[RY]+r[RH] < hi ? r[RY]+r[RH] : hi;
++  return end > *first ? end-*first : 0;
++}
++
++/* The serial reader has already converted the input format. Copy bytes,
++   including any NaN payloads, in the same y-major order as NGA_Get.
++   Return zero on all ranks to request the original GA path. */
++static int raster_scatter(const MAPSIZE *map, int type, size_t bytes, int mirror,
++                          unsigned char *global, void *local, MPI_Comm comm)
++{
++  int me, n;
++  MPI_Comm_rank(comm, &me);
++  MPI_Comm_size(comm, &n);
++  int here[RFIELDS] = {map->OffsetX, map->OffsetY, map->NX, map->NY,
++                       map->gNX, map->gNY, type, mirror};
++  int *rect = NULL, *counts = NULL, *offsets = NULL;
++  unsigned char *packed = NULL;
++  int ready = 0, rows = 0;
++  if (!me) {
++    if (n <= INT_MAX/(RFIELDS+2))
++      rect = (int *)calloc((size_t)n*(RFIELDS+2), sizeof(int));
++    ready = rect != NULL;
++  }
++  MPI_Bcast(&ready, 1, MPI_INT, 0, comm);
++  if (!ready) return 0;
++  MPI_Gather(here, RFIELDS, MPI_INT, rect, RFIELDS, MPI_INT, 0, comm);
++
++  if (!me) {
++    int stripes;
++    counts = rect + n*RFIELDS;
++    offsets = counts+n;
++    if (raster_cover(rect, n, &stripes) && bytes && bytes <= (size_t)INT_MAX/map->gNX) {
++      int stride = (int)(bytes * map->gNX);
++      /* Whole-width strips can be sent directly from the source buffer.
++         Otherwise pack up to 8 MiB, or one complete row if wider. */
++      rows = (stripes ? INT_MAX : 8*1024*1024)/stride;
++      if (!rows) rows = 1;
++      if (rows > map->gNY) rows = map->gNY;
++      if (!stripes) {
++        packed = (unsigned char *)malloc((size_t)rows*stride);
++        if (!packed) rows = 0;
++      }
++    }
++  }
++  MPI_Bcast(&rows, 1, MPI_INT, 0, comm);
++  if (!rows) {
++    free(rect);
++    return 0;
++  }
++
++  for (int lo = 0; lo < map->gNY; ) {
++    int hi = map->gNY-lo < rows ? map->gNY : lo+rows;
++    unsigned char *source = NULL;
++    if (!me) {
++      source = packed ? packed : global + (size_t)lo*map->gNX*bytes;
++      int pos = 0;
++      for (int r = 0; r < n; ++r) {
++        const int *tile = rect + r*RFIELDS;
++        int first, nr = raster_rows(tile, lo, hi, &first);
++        int width = (int)(tile[RW]*bytes);
++        counts[r] = nr*width;
++        offsets[r] = 0;
++        if (!nr) continue;
++        if (!packed) {
++          offsets[r] = (first-lo)*width;
++          continue;
++        }
++        offsets[r] = pos;
++        for (int y = first; y < first+nr; ++y) {
++          size_t cell = (size_t)y*map->gNX + tile[RX];
++          memcpy(packed+pos, global+cell*bytes, width);
++          pos += width;
++        }
++      }
++    }
++    int first, nr = raster_rows(here, lo, hi, &first);
++    unsigned char *target = (unsigned char *)local;
++    if (nr) target += (size_t)(first-map->OffsetY)*map->NX*bytes;
++    int receive = (int)((size_t)nr*map->NX*bytes);
++    MPI_Scatterv(source, counts, offsets, MPI_BYTE, target, receive, MPI_BYTE, 0, comm);
++    lo = hi;
++  }
++  free(packed);
++  free(rect);
++  return 1;
++}
++
++#endif
+diff --git a/DHSVM/sourcecode/InputMap2D.cpp b/DHSVM/sourcecode/InputMap2D.cpp
+--- a/DHSVM/sourcecode/InputMap2D.cpp
++++ b/DHSVM/sourcecode/InputMap2D.cpp
+@@ -19,6 +19,8 @@
+ #include "InputMap2D.hpp"
+ #include "sizeofnt.h"
+ #include "ga_helper.h"
++#include <ga-mpi.h>
++#include "raster_scatter.h"
+ 
+ // -------------------------------------------------------------
+ //  class SerialInputMap2D
+@@ -29,15 +31,14 @@
+ // -------------------------------------------------------------
+ SerialInputMap2D::SerialInputMap2D(const std::string fname, const std::string vname,
+                                    const int NumberType, const MAPSIZE *Map, const bool mirror)
+-  : InputMap2D(fname, vname, NumberType, Map, mirror)
++  : InputMap2D(fname, vname, NumberType, Map, mirror), my_ga(0)
+ {
+-  int gatype(GA_Type(this->my_NumberType));
+-  my_ga = GA_Duplicate_type(this->my_Map->dist, "Distribute2DMatrix", gatype);
++  // Allocate the fallback GA only when the input actually needs it.
+ }
+ 
+ SerialInputMap2D::~SerialInputMap2D(void)
+ {
+-  GA_Destroy(my_ga);
++  if (my_ga) GA_Destroy(my_ga);
+ }
+ 
+ // -------------------------------------------------------------
+@@ -49,6 +50,15 @@
+   int me(ParallelRank());
+   int gNX(this->my_Map->gNX), gNY(this->my_Map->gNY);
+   int lo[2], hi[2], ld[2];
++
++  if (raster_scatter(my_Map, my_NumberType, SizeOfNumberType(my_NumberType),
++                     my_mirror, buf0, LocalMatrix, GA_MPI_Comm()))
++    return;
++  if (!my_ga) {
++    int gatype(GA_Type(my_NumberType));
++    char label[] = "Distribute2DMatrix";
++    my_ga = GA_Duplicate_type(my_Map->dist, label, gatype);
++  }
+ 
+   if (me == 0) {
+     lo[0] = 0;
+@@ -87,13 +97,12 @@
+ int
+ SerialInputMap2D::my_read(const int& NDataSet, const int& index, void *LocalMatrix)
+ {
+-  const char Routine[] = "SerialInputMap2D::my_read";
+   int me(ParallelRank());
+   int gNX(this->my_Map->gNX);
+   int gNY(this->my_Map->gNY);
+ 
+-  size_t bufsize(gNX*gNY*SizeOfNumberType(this->my_NumberType));
+-  unsigned char *tmpArray;
++  size_t bufsize((size_t)gNX*gNY*SizeOfNumberType(this->my_NumberType));
++  unsigned char *tmpArray = NULL;
+ 
+   int flag(0);
+ 
+@@ -108,6 +117,6 @@
+     delete[] tmpArray;
+   }
+     
+-  GA_Brdcst(&flag, sizeof(int), 0);
++  MPI_Bcast(&flag, 1, MPI_INT, 0, GA_MPI_Comm());
+   return flag;
+ }

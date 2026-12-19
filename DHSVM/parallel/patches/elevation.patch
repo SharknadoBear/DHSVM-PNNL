@@ -1,0 +1,51 @@
+--- a/DHSVM/sourcecode/SlopeAspect.c
++++ b/DHSVM/sourcecode/SlopeAspect.c
+@@ -42,4 +42,5 @@
+ #include "DHSVMerror.h"
+ #include "ParallelDHSVM.h"
++#include "tile_mpi.h"
+ 
+ float temp_aspect[NNEIGHBORS] = {
+@@ -261,5 +262,4 @@
+   float min;
+   int xn, yn;
+-  int gaelev;
+   float elev, outelev;
+   GA_Patch patch;
+@@ -279,16 +279,5 @@
+   }
+ 
+-  /* make a global array to hold elevation */
+-
+-  gaelev = GA_Duplicate_type(Map->dist, "ElevationSlopeAspect", GA_Type(NC_FLOAT));
+-  GA_Fill(gaelev, &outelev);
+-  ParallelBarrier();
+-
+-  /* make a local array in which to put local elevations ghost cells not needed */
+-  GA_Alloc_patch(gaelev, Map, &patch);
+-  GA_Get_patch(gaelev, Map, &patch);
+-
+-  /* put elevations in the GA patch */
+-
++  GA_Alloc_patch_ghost(Map->dist, Map, &patch);
+   for (x = 0; x < Map->NX; x++) {
+     for (y = 0; y < Map->NY; y++) {
+@@ -301,12 +290,5 @@
+     }
+   }
+-  GA_Put_patch(gaelev, Map, &patch);
+-  ParallelBarrier();
+-  GA_Free_patch(&patch);
+-
+-  /* make a local array and fill it with elevations from GA that
+-     includes ghost cells */
+-  GA_Alloc_patch_ghost(gaelev, Map, &patch);
+-  GA_Get_patch(gaelev, Map, &patch);
++  tile_elevation(Map, &patch);
+ 
+   /* for each local, fill neighbor array with elevations from GA patch */
+@@ -372,4 +354,3 @@
+ 
+   GA_Free_patch(&patch);  
+-  GA_Destroy(gaelev);
+   ParallelBarrier();

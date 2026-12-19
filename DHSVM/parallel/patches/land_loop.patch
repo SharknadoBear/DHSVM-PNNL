@@ -1,0 +1,98 @@
+--- a/DHSVM/sourcecode/RouteSubSurface.c
++++ b/DHSVM/sourcecode/RouteSubSurface.c
+@@ -142,17 +142,6 @@
+       ReportError((char *) Routine, 1);
+   }
+ 
+-  /* reset the saturated subsurface flow to zero */
+-  for (y = 0; y < Map->NY; y++) {
+-    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
+-      x=basin_index.column[pos];
+-      {
+-        SoilMap[y][x].SatFlow = 0;
+-        SoilMap[y][x].RoadInt = 0;
+-      }
+-    }
+-  }
+-
+   /* compute subsurface flow directions */
+ 
+   if (Options->FlowGradient == WATERTABLE) {
+@@ -181,6 +170,11 @@
+         const unsigned int totalDir = SubTotalDir ? SubTotalDir[y][x] : TopoMap[y][x].TotalDir;
+         const float flowGrad = SubFlowGrad ? SubFlowGrad[y][x] : TopoMap[y][x].FlowGrad;
+         const unsigned char *dir = SubDir ? SubDir[y][x] : TopoMap[y][x].Dir;
++        /* HeadSlopeAspect uses WaterLevel only. Reset the local fields
++           here, before any road transfer. Saturated inflows accumulate
++           in the separate zero-filled patch, never in a neighbor's SoilMap. */
++        SoilMap[y][x].SatFlow = 0;
++        SoilMap[y][x].RoadInt = 0;
+         BankHeight = (Network[y][x].BankHeight > SoilMap[y][x].Depth) ?
+           SoilMap[y][x].Depth : Network[y][x].BankHeight;
+         Adjust = Network[y][x].Adjust;
+@@ -264,20 +258,19 @@
+           else
+             OutFlow = 0.;
+ 		  
++          /* The one-cell D4/D8 halo is clipped only at global edges.
++             Checking patch coordinates keeps cross-rank contributions
++             while avoiding an out-of-line valid_cell call per neighbor. */
+           for (k = 0; k < NDIRS; k++) {
+-            int nx = xdirection[k] + x;
+-            int ny = ydirection[k] + y;
+-            if (valid_cell(Map, nx, ny)) {
+-              /* SoilMap[ny][nx].SatFlow += OutFlow * dir[k]; */
+-              nx += patch.ixoff;
+-              ny += patch.iyoff;
++            int nx = xdirection[k] + x + patch.ixoff;
++            int ny = ydirection[k] + y + patch.iyoff;
++            if ((unsigned)nx < (unsigned)patch.NX &&
++                (unsigned)ny < (unsigned)patch.NY)
+               patch.patch[ny][nx] += OutFlow * dir[k];
+-            }
+           }
+         }
+         else {			/* cell has a stream channel */
+-          if (SoilMap[y][x].TableDepth < BankHeight &&
+-              channel_grid_has_channel(ChannelData->stream_map, x, y)) {
++          if (SoilMap[y][x].TableDepth < BankHeight) {
+             float gradient = 4.0 * (BankHeight - SoilMap[y][x].TableDepth);
+             if (gradient < 0.0)
+               gradient = 0.0;
+@@ -334,28 +327,19 @@
+ 
+   GA_Free_patch(&patch);
+ 
+-  /**********************************************************************/
+-  /* Dump saturation extent file to screen.
+-     Saturation extent is based on the number of pixels with a water table 
+-     that is at least MTHRESH of soil depth. */ 
+-  
+-  count =0;
+-  totalcount = 0;
+-  for (y = 0; y < Map->NY; y++) {
+-    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
+-      x=basin_index.column[pos];
+-      {
++  /* The extent count is used only for the optional text diagnostic. */
++  if (Dump->SatExtent) {
++    count = 0;
++    totalcount = 0;
++    for (y = 0; y < Map->NY; y++) {
++      for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++        x=basin_index.column[pos];
+         mgrid = (SoilMap[y][x].Depth - SoilMap[y][x].TableDepth)/SoilMap[y][x].Depth;
+-        if (mgrid > MTHRESH) 
++        if (mgrid > MTHRESH)
+           count += 1;
+         totalcount += 1;
+       }
+     }
+-  }
+-
+-
+-  /* FIXME: Is this really necessary? It's a bottleneck. */
+-  if (Dump->SatExtent) {
+ 
+     GA_Igop(&count, 1, "+");
+     GA_Igop(&totalcount, 1, "+");

@@ -1,0 +1,157 @@
+--- a/DHSVM/sourcecode/DHSVMChannel.c
++++ b/DHSVM/sourcecode/DHSVMChannel.c
+@@ -13,4 +13,5 @@
+ #include <assert.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <math.h>
+ #include <string.h>
+@@ -73,4 +74,7 @@
+   channel->stream_map = NULL;
+   channel->road_map = NULL;
++  channel->stream_state_ga = channel->road_state_ga = 0;
++  channel->stream_cells = NULL;
++  channel->nstream_cells = 0;
+ 
+   channel_init();
+@@ -135,8 +139,8 @@
+   ParallelBarrier();
+ 
+-  if (channel->streams != NULL) {
++  if (Options->StreamTemp && channel->streams != NULL) {
+     channel->stream_state_ga = ChannelStateGA(channel->streams);
+   }
+-  if (channel->roads != NULL) {
++  if (Options->StreamTemp && channel->roads != NULL) {
+     channel->road_state_ga = ChannelStateGA(channel->roads);
+   }
+@@ -266,34 +270,67 @@
+   /* add culvert outflow to surface water */
+   Total->CulvertReturnFlow = 0.0;
+-  for (y = 0; y < Map->NY; y++) {
+-    for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
+-      x=basin_index.column[pos];
+-      {
+-        if (!ChannelData->road_map &&
+-            !channel_grid_has_channel(ChannelData->stream_map, x, y)) continue;
+-        CulvertFlow = ChannelCulvertFlow(y, x, ChannelData);
+-        CulvertFlow /= Map->DX * Map->DY;
+-		
+-        /* CulvertFlow = (CulvertFlow > 0.0) ? CulvertFlow : 0.0; */
+-        if (channel_grid_has_channel(ChannelData->stream_map, x, y)) {
+-          channel_grid_inc_inflow(ChannelData->stream_map, x, y,
+-                                  (SoilMap[y][x].IExcess + CulvertFlow) * Map->DX * Map->DY);
+-          if (SnowMap[y][x].Outflow > SoilMap[y][x].IExcess)
+-            temp = SoilMap[y][x].IExcess;
+-          else
+-            temp = SnowMap[y][x].Outflow;
+-          channel_grid_inc_melt(ChannelData->stream_map, x, y, temp * Map->DX * Map->DY);                                                                                  
+-          SoilMap[y][x].ChannelInt += SoilMap[y][x].IExcess;
+-          Total->CulvertToChannel += CulvertFlow;
+-          SoilMap[y][x].IExcess = 0.0f;
+-        }
+-        else {
+-          SoilMap[y][x].IExcess += CulvertFlow;
+-          Total->CulvertReturnFlow += CulvertFlow;
++  if (!ChannelData->road_map && ChannelData->stream_map && !Options->StreamTemp) {
++    /* Without culverts the other cells only add zero. Keep stream cells
++       in exactly the local raster order used for floating-point inflows. */
++    if (!ChannelData->stream_cells) {
++      size_t capacity = (size_t)Map->NumCells;
++      ChannelData->stream_cells = calloc(capacity ? capacity : 1, 2*sizeof(int));
++      if (!ChannelData->stream_cells) ReportError("stream cells", 1);
++      for (y=0; y<Map->NY; ++y) {
++        for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++          x=basin_index.column[pos];
++          if (channel_grid_has_channel(ChannelData->stream_map, x, y)) {
++            size_t i=ChannelData->nstream_cells++;
++            if (i>=capacity) GA_Error("excess stream cells", 1);
++            ChannelData->stream_cells[i][0]=x;
++            ChannelData->stream_cells[i][1]=y;
++          }
+         }
+       }
+     }
+-  }
+-  
++    for (int i=0; i<ChannelData->nstream_cells; ++i) {
++      x=ChannelData->stream_cells[i][0];
++      y=ChannelData->stream_cells[i][1];
++      float excess=SoilMap[y][x].IExcess;
++      channel_grid_inc_inflow(ChannelData->stream_map, x, y,
++                              excess * Map->DX * Map->DY);
++      temp = SnowMap[y][x].Outflow > excess ? excess : SnowMap[y][x].Outflow;
++      channel_grid_inc_melt(ChannelData->stream_map, x, y, temp * Map->DX * Map->DY);
++      SoilMap[y][x].ChannelInt += excess;
++      SoilMap[y][x].IExcess = 0.0f;
++    }
++  } else {
++    for (y = 0; y < Map->NY; y++) {
++      for (int pos=basin_index.begin[y]; pos<basin_index.begin[y+1]; ++pos) {
++        x=basin_index.column[pos];
++        {
++          if (!ChannelData->road_map &&
++              !channel_grid_has_channel(ChannelData->stream_map, x, y)) continue;
++          CulvertFlow = ChannelCulvertFlow(y, x, ChannelData);
++          CulvertFlow /= Map->DX * Map->DY;
++
++          /* CulvertFlow = (CulvertFlow > 0.0) ? CulvertFlow : 0.0; */
++          if (channel_grid_has_channel(ChannelData->stream_map, x, y)) {
++            channel_grid_inc_inflow(ChannelData->stream_map, x, y,
++                                    (SoilMap[y][x].IExcess + CulvertFlow) * Map->DX * Map->DY);
++            if (SnowMap[y][x].Outflow > SoilMap[y][x].IExcess)
++              temp = SoilMap[y][x].IExcess;
++            else
++              temp = SnowMap[y][x].Outflow;
++            channel_grid_inc_melt(ChannelData->stream_map, x, y, temp * Map->DX * Map->DY);
++            SoilMap[y][x].ChannelInt += SoilMap[y][x].IExcess;
++            Total->CulvertToChannel += CulvertFlow;
++            SoilMap[y][x].IExcess = 0.0f;
++          }
++          else {
++            SoilMap[y][x].IExcess += CulvertFlow;
++            Total->CulvertReturnFlow += CulvertFlow;
++          }
++        }
++      }
++    }
++
++  }
++
+   /* route stream channels */
+   if (ChannelData->streams != NULL) {
+@@ -315,5 +352,6 @@
+     }
+   }
+-  ParallelBarrier();
++  /* Lateral inflow is complete after the blocking MPI reduction. */
++  if (Options->StreamTemp || ChannelData->road_map) ParallelBarrier();
+ }
+ 
+@@ -381,8 +419,9 @@
+ 
+   if (channel->streams != NULL) {
++    free(channel->stream_cells);
+     channel_free_classes(channel->stream_class);
+     channel_free_network(channel->streams);
+     channel_grid_free_map(Map, channel->stream_map);
+-    GA_Destroy(channel->stream_state_ga);
++    if (Options->StreamTemp) GA_Destroy(channel->stream_state_ga);
+     if (ParallelRank() == 0) {
+       if (channel->streamout != NULL) fclose(channel->streamout);
+@@ -394,5 +433,5 @@
+     channel_free_network(channel->roads);
+     channel_grid_free_map(Map, channel->road_map);
+-    GA_Destroy(channel->road_state_ga);
++    if (Options->StreamTemp) GA_Destroy(channel->road_state_ga);
+     if (ParallelRank() == 0) {
+       if (channel->roadout != NULL) fclose(channel->roadout);
+--- a/DHSVM/sourcecode/DHSVMChannel.h
++++ b/DHSVM/sourcecode/DHSVMChannel.h
+@@ -30,4 +30,6 @@
+   ChannelMapPtr **stream_map;
+   ChannelMapPtr **road_map;
++  int (*stream_cells)[2];
++  int nstream_cells;
+   int stream_state_ga;
+   int road_state_ga;

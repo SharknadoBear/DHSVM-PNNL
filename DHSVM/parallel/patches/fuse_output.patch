@@ -1,0 +1,28 @@
+--- a/DHSVM/sourcecode/Aggregate.c
++++ b/DHSVM/sourcecode/Aggregate.c
+@@ -26,3 +26,4 @@
+ #include "functions.h"
+ #include "constants.h"
++#include "vertical_totals.h"
+ #include "timing.h"
+@@ -150,5 +151,4 @@
+   int NPixels;                  /* Number of pixels in the basin */
+   int NSoilL;                   /* Number of soil layers for current pixel */
+-  int NVegL;                    /* Number of vegetation layers for current pixel */
+   int i;                                /* counter */
+   int j;                                /* counter */
+--- a/DHSVM/sourcecode/MainDHSVM.c
++++ b/DHSVM/sourcecode/MainDHSVM.c
+@@ -33,3 +33,4 @@
+ #include "channel.h"
+ #include "ParallelDHSVM.h"
++#include "vertical_totals.h"
+ #include "timing.h"
+@@ -421,4 +422,7 @@
+           PrecipMap[y][x].SumPrecip += PrecipMap[y][x].Precip;
++          sum_canopy(y, x, Soil.NLayers[SoilMap[y][x].Soil - 1], &Veg,
++                     VegMap, EvapMap, PrecipMap, &Total);
++          sum_snow(y, x, SnowMap, &Total);
+         }
+       }
+     }

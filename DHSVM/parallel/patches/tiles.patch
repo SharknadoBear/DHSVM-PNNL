@@ -1,0 +1,333 @@
+--- a/DHSVM/sourcecode/CMakeLists.txt
++++ b/DHSVM/sourcecode/CMakeLists.txt
+@@ -141,6 +141,8 @@
+   MaxRoadInfiltration.c
+   NoEvap.c
+   ParallelChannel.c
++  tiles.c
++  tile_mpi.c
+   ParallelDHSVM.c
+   ParallelIO.c
+   RadiationBalance.c
+--- a/DHSVM/sourcecode/InitTerrainMaps.c
++++ b/DHSVM/sourcecode/InitTerrainMaps.c
+@@ -30,7 +30,7 @@
+ #include "sizeofnt.h"
+ #include "slopeaspect.h"
+ #include "varid.h"
+-#include "ParallelDHSVM.h"
++#include "tile_mpi.h"
+ 
+  /*****************************************************************************
+    InitTerrainMaps()
+@@ -76,6 +76,16 @@
+     {NULL, NULL, "", NULL}
+   };
+ 
++  /* POINT coordinates are global. The final mask selects one cell by
++     local array index, which is only valid on the undivided grid. */
++  if (Options->Extent == POINT) {
++    if (ParallelSize() != 1)
++      ReportError("POINT mode requires a single MPI rank", 65);
++    if (Options->PointX < 0 || Options->PointX >= GMap->NX ||
++        Options->PointY < 0 || Options->PointY >= GMap->NY)
++      ReportError("POINT coordinates outside the model grid", 65);
++  }
++
+   /* Process the [TERRAIN] section in the input file */
+ 
+   /* Read the key-entry pairs from the input file */
+@@ -89,6 +99,9 @@
+   /* determine how to do domain decomposition, then do it */
+   if (strncmp(StrEnv[decompose].VarStr, "SIMPLE", 6) == 0) {
+     masked_decomposition = FALSE;
++  } else if (strcmp(StrEnv[decompose].VarStr, "BALANCED") == 0) {
++    masked_decomposition = TRUE;
++    striped = -1;
+   } else if (strncmp(StrEnv[decompose].VarStr, "MASKED", 6) == 0) {
+     masked_decomposition = TRUE;
+     striped = 0;
+@@ -123,7 +136,10 @@
+     flag = Read2DMatrix(StrEnv[maskfile].VarStr, Mask, NumberType, &TMap, 0,
+                         VarName, 0);
+ 
+-    MaskedDomainDecomposition(GMap, &TMap, Map, striped, Mask);
++    if (striped == -1)
++      tile_domain(GMap, &TMap, Map, Mask, NumberType);
++    else
++      MaskedDomainDecomposition(GMap, &TMap, Map, striped, Mask);
+ 
+     free(Mask);
+   } else {
+--- a/DHSVM/sourcecode/RouteSurface.c
++++ b/DHSVM/sourcecode/RouteSurface.c
+@@ -27,7 +27,7 @@
+ #include "DHSVMerror.h"
+ #include "functions.h"
+ #include "constants.h"
+-#include "ParallelDHSVM.h"
++#include "tile_mpi.h"
+ /*****************************************************************************
+ RouteSurface()
+ If the watertable calculated in WaterTableDepth() was negative, then water is
+@@ -49,7 +49,6 @@
+                   DUMPSTRUCT *Dump, VEGPIX ** VegMap, VEGTABLE * VType, CHANNEL *ChannelData)
+ {
+   const char *Routine = "RouteSurface";
+-  static float one = 1.0;
+   int Lag;			/* Lag time for hydrograph */
+   int Step;
+   float StreamFlow;
+@@ -57,7 +56,6 @@
+   int WaveLength;
+   int i, j, x, y, n;         /* Counters */
+   int ga;
+-  float value;
+   float theexcess;
+   GA_Patch patch;
+ 
+@@ -77,8 +75,6 @@
+ 
+     /* ga = GA_Duplicate_type(Map->dist, "Subsurface Routing", C_FLOAT); */
+     ga = Map->dist;
+-    value = 0.0;
+-    GA_Zero(ga);
+ 
+     /* make a local array to store IExcess that covers the locally
+        owned part of the domain plus ghost cells */
+@@ -122,14 +118,7 @@
+               if (SoilMap[y][x].DetentionStorage < 0.0)
+                 SoilMap[y][x].DetentionStorage = 0.0;
+ 
+-              /* there is no way to know what process owns the
+-                 (drains_x, drains_y) cell, so accumulate the GA value
+-                 for that cell. It shouldn't cost much if (drains_x,
+-                 drains_y) is local */
+-
+-              GA_Acc_one_global(ga, Map, 
+-                         TopoMap[y][x].drains_x, TopoMap[y][x].drains_y, 
+-                         &theexcess, &one);
++              tile_drain(TopoMap[y][x].drains_x, TopoMap[y][x].drains_y, theexcess);
+ 
+               /* Route the runoff from pervious portion of urban cell
+                  to the neighboring cell, the local GA patch can be
+@@ -171,13 +160,8 @@
+       }
+     }
+ 
+-    GA_Acc_patch(ga, Map, &patch);
+-    ParallelBarrier();
+-    
+-    /* get the accumulated surface flow back from the GA (local array
+-       does not include ghosts) */
+-
+-    GA_Get_patch(ga, Map, &patch);
++    tile_accumulate(Map, &patch, 1);
++
+     
+     for (y = 0; y < Map->NY; y++) {
+       for (x = 0; x < Map->NX; x++) {
+--- a/DHSVM/sourcecode/RouteSubSurface.c
++++ b/DHSVM/sourcecode/RouteSubSurface.c
+@@ -25,7 +25,7 @@
+ #include "soilmoisture.h"
+ #include "slopeaspect.h"
+ #include "DHSVMChannel.h"
+-#include "ParallelDHSVM.h"
++#include "tile_mpi.h"
+ #include "array_alloc.h"
+ 
+ #ifndef MIN_GRAD
+@@ -118,9 +118,9 @@
+   float Transmissivity;
+   float AvailableWater;
+   int k;
+-  float **SubFlowGrad;	        /* Magnitude of subsurface flow gradient slope * width */
+-  unsigned char ***SubDir;      /* Fraction of flux moving in each direction*/ 
+-  unsigned int **SubTotalDir;	/* Sum of Dir array */
++  float **SubFlowGrad = NULL;	        /* Magnitude of subsurface flow gradient slope * width */
++  unsigned char ***SubDir = NULL;      /* Fraction of flux moving in each direction*/
++  unsigned int **SubTotalDir = NULL;	/* Sum of Dir array */
+ 
+   int count, totalcount;
+   float mgrid, sat;
+@@ -129,21 +129,20 @@
+   FILE *fs;                     /* File pointer. */
+   int ga;
+   GA_Patch patch;
+-  const float zero = 0.0;
+ 
+   /*****************************************************************************
+    Allocate memory 
+   ****************************************************************************/
+   
+-  if (!(SubFlowGrad = calloc_2D_float(Map->NY, Map->NX)))
+-    ReportError((char *) Routine, 1);
+-
+-  if (!(SubDir = calloc_3D_uchar(Map->NY, Map->NX, NDIRS))) 
+-    ReportError((char *) Routine, 1);
+-  
+-  if (!(SubTotalDir = calloc_2D_uint(Map->NY, Map->NX)))
+-    ReportError((char *) Routine, 1);
+-  
++  /* POINT sets FlowGradient to NOT_APPLICABLE. Retain the reference's
++     zero-filled directions and gradient so there is no lateral export. */
++  if (Options->FlowGradient == WATERTABLE || Options->Extent == POINT) {
++    if (!(SubFlowGrad = calloc_2D_float(Map->NY, Map->NX)) ||
++        !(SubDir = calloc_3D_uchar(Map->NY, Map->NX, NDIRS)) ||
++        !(SubTotalDir = calloc_2D_uint(Map->NY, Map->NX)))
++      ReportError((char *) Routine, 1);
++  }
++
+   /* reset the saturated subsurface flow to zero */
+   for (y = 0; y < Map->NY; y++) {
+     for (x = 0; x < Map->NX; x++) {
+@@ -158,19 +157,8 @@
+ 
+   if (Options->FlowGradient == WATERTABLE) {
+     HeadSlopeAspect(Map, TopoMap, SoilMap, SubFlowGrad, SubDir, SubTotalDir);
+-  } else if (Options->FlowGradient == TOPOGRAPHY){ 
+-    for (y = 0; y < Map->NY; y++) {
+-      for (x = 0; x < Map->NX; x++) {
+-        if (INBASIN(TopoMap[y][x].Mask)) {
+-          SubTotalDir[y][x] = TopoMap[y][x].TotalDir;
+-          SubFlowGrad[y][x] = TopoMap[y][x].FlowGrad;
+-          for (k = 0; k < NDIRS; k++) 
+-            SubDir[y][x][k] = TopoMap[y][x].Dir[k];
+-        }
+-      }
+-    }
+   } else {
+-    assert(0);
++    assert(Options->FlowGradient == TOPOGRAPHY || Options->Extent == POINT);
+   }
+ 
+   /* make a global array to store accumulated subsurface "outflow" */
+@@ -193,6 +181,9 @@
+   for (y = 0; y < Map->NY; y++) {
+     for (x = 0; x < Map->NX; x++) {
+       if (INBASIN(TopoMap[y][x].Mask)) {
++        const unsigned int totalDir = SubTotalDir ? SubTotalDir[y][x] : TopoMap[y][x].TotalDir;
++        const float flowGrad = SubFlowGrad ? SubFlowGrad[y][x] : TopoMap[y][x].FlowGrad;
++        const unsigned char *dir = SubDir ? SubDir[y][x] : TopoMap[y][x].Dir;
+         BankHeight = (Network[y][x].BankHeight > SoilMap[y][x].Depth) ?
+           SoilMap[y][x].Depth : Network[y][x].BankHeight;
+         Adjust = Network[y][x].Adjust;
+@@ -201,10 +192,10 @@
+ 		
+         if (!channel_grid_has_channel(ChannelData->stream_map, x, y)) {
+           for (k = 0; k < NDIRS; k++) {
+-            fract_used += (float) SubDir[y][x][k];
+-          }
+-          if (SubTotalDir[y][x] > 0)
+-            fract_used /= (float) SubTotalDir[y][x];
++            fract_used += (float) dir[k];
++          }
++          if (totalDir > 0)
++            fract_used /= (float) totalDir;
+           else
+             fract_used = 0.;
+ 		  
+@@ -219,7 +210,7 @@
+                                                 SType[SoilMap[y][x].Soil - 1].DepthThresh);
+ 			
+             OutFlow = 
+-              (Transmissivity * fract_used * SubFlowGrad[y][x] * Dt) / (Map->DX * Map->DY);
++              (Transmissivity * fract_used * flowGrad * Dt) / (Map->DX * Map->DY);
+ 			
+             /* check whether enough water is available for redistribution */
+             AvailableWater =
+@@ -237,9 +228,9 @@
+           /* compute road interception if water table is above road cut */
+           if (SoilMap[y][x].TableDepth < BankHeight &&
+               channel_grid_has_channel(ChannelData->road_map, x, y)) {
+-            if (SubTotalDir[y][x] > 0)
++            if (totalDir > 0)
+               fract_used = ((float) Network[y][x].fraction /
+-			    (float)SubTotalDir[y][x]);
++			    (float)totalDir);
+             else
+               fract_used = 0.;
+             Transmissivity =
+@@ -249,7 +240,7 @@
+                                  SType[SoilMap[y][x].Soil - 1].DepthThresh);
+ 			
+             water_out_road = (Transmissivity * fract_used *
+-			      SubFlowGrad[y][x] * Dt) / (Map->DX * Map->DY);
++			      flowGrad * Dt) / (Map->DX * Map->DY);
+ 			
+             AvailableWater =
+               CalcAvailableWater(VType[VegMap[y][x].Veg - 1].NSoilLayers,
+@@ -271,8 +262,8 @@
+           patch.patch[y+patch.iyoff][x+patch.ixoff] -= OutFlow + water_out_road;
+ 
+           /* Assign the water to appropriate surrounding pixels */
+-          if (SubTotalDir[y][x] > 0)
+-            OutFlow /= (float) SubTotalDir[y][x];
++          if (totalDir > 0)
++            OutFlow /= (float) totalDir;
+           else
+             OutFlow = 0.;
+ 		  
+@@ -280,10 +271,10 @@
+             int nx = xdirection[k] + x;
+             int ny = ydirection[k] + y;
+             if (valid_cell(Map, nx, ny)) {
+-              /* SoilMap[ny][nx].SatFlow += OutFlow * SubDir[y][x][k]; */
++              /* SoilMap[ny][nx].SatFlow += OutFlow * dir[k]; */
+               nx += patch.ixoff;
+               ny += patch.iyoff;
+-              patch.patch[ny][nx] += OutFlow * SubDir[y][x][k];
++              patch.patch[ny][nx] += OutFlow * dir[k];
+             }
+           }
+         }
+@@ -326,14 +317,7 @@
+     }
+   }
+ 
+-  GA_Fill(ga, &zero);
+-  /* GA_Zero(ga); */
+-  GA_Acc_patch(ga, Map, &patch);
+-  ParallelBarrier();
+-  GA_Get_patch(ga, Map, &patch);
+-
+-  /* get the accumulated subsurface flow back from the GA (local array
+-     does not include ghosts) */
++  tile_accumulate(Map, &patch, 0);
+ 
+   for (y = 0; y < Map->NY; y++) {
+     for (x = 0; x < Map->NX; x++) {
+@@ -344,9 +328,11 @@
+     }
+   }
+ 
+-  free_2D_float(SubFlowGrad);
+-  free_2D_uint(SubTotalDir);
+-  free_3D_uchar(SubDir);
++  if (SubDir) {
++    free_2D_float(SubFlowGrad);
++    free_2D_uint(SubTotalDir);
++    free_3D_uchar(SubDir);
++  }
+ 
+   GA_Free_patch(&patch);
+ 
+--- a/DHSVM/sourcecode/ga_helper.c
++++ b/DHSVM/sourcecode/ga_helper.c
+@@ -17,6 +17,7 @@
+ #include <stdlib.h>
+ #include "sizeofnt.h"
+ #include "ga_helper.h"
++#include "tile_mpi.h"
+ 
+ const int gaXdim = 1;
+ const int gaYdim = 0;
+@@ -75,6 +76,7 @@
+ {
+   int ierr;
+   ierr = 0;
++  tile_release();
+   GA_Terminate();
+   ierr = MPI_Finalize();
+   if (ierr != 0) {
