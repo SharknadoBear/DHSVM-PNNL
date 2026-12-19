@@ -1,0 +1,47 @@
+#!/bin/bash
+#SBATCH --constraint=cpu
+#SBATCH --qos=debug
+#SBATCH --nodes=4
+#SBATCH --time=00:06:00
+#SBATCH --job-name=delaware-layouts
+#SBATCH --output=transport-%j.log
+set -eo pipefail
+module swap gpu cpu
+module unload darshan
+module swap cray-mpich cray-mpich/@VERSION@
+export LD_LIBRARY_PATH="$CRAY_MPICH_DIR/lib:$LD_LIBRARY_PATH"
+export FI_CXI_OPTIMIZED_MRS=0 FI_CXI_PROV_KEY_CACHE=0 FI_CXI_MR_MATCH_EVENTS=1
+ulimit -s unlimited
+export OMP_NUM_THREADS=1
+root="$PWD"
+out="$root/transport-$SLURM_JOB_ID"
+mkdir "$out"
+mask="$root/@CASE@/input/mask.bin"
+echo "4819050d45521e32e8ca303624394ad4b8722c8a2975c3269030ce90a472a00e  $mask" | sha256sum -c -
+cd "$root/@BUILD@/mpi/model/DHSVM/sourcecode"
+python3 - "$root/@DRIVER@" "$out" <<'PY'
+import pathlib, subprocess, shlex, sys
+cm=pathlib.Path('CMakeFiles/DHSVM.dir')
+flags={}
+for line in (cm/'flags.make').read_text().splitlines():
+    if ' = ' in line:
+        key,val=line.split(' = ',1)
+        flags[key]=shlex.split(val)
+source,output=sys.argv[1:]
+obj=output+'/transport.o'
+subprocess.run(['cc']+flags['C_INCLUDES']+flags['C_FLAGS']+['-c',source,'-o',obj],check=True)
+link=shlex.split((cm/'link.txt').read_text())
+link[link.index('CMakeFiles/DHSVM.dir/MainDHSVM.c.o')]=obj
+link[link.index('-o')+1]=output+'/transport'
+subprocess.run(link,check=True)
+PY
+cd "$out"
+export DHSVM_COMM_PROFILE=1
+for ranks in 1 3 4 8; do
+  srun -N1 -n"$ranks" -c2 --cpu-bind=cores --kill-on-bad-exit=1 ./transport
+done
+for nodes in 1 2 4; do
+  ranks=$((nodes*128))
+  srun -N"$nodes" -n"$ranks" -c2 --cpu-bind=cores --kill-on-bad-exit=1 ./transport --screen "$mask" 1931 4681 > "screen-$ranks.log"
+  grep '^SCREEN ' "screen-$ranks.log"
+done

@@ -1,0 +1,55 @@
+#!/bin/bash
+#SBATCH --constraint=cpu
+#SBATCH --qos=debug
+#SBATCH --nodes=1
+#SBATCH --time=00:09:00
+#SBATCH --job-name=del-validation
+#SBATCH --output=baselinecheck-%j.log
+#SBATCH --dependency=afterok:@SOURCE@
+#SBATCH --kill-on-invalid-dep=yes
+set -eo pipefail
+module swap gpu cpu
+module load python/3.13-26.11.0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+root="$PWD"
+work="$root/baselinecheck-$SLURM_JOB_ID"
+casepath="$root/@CASE@"
+run="$root/annual-@SOURCE@"
+grep -q '^RUN COMPLETE' "$run.log"
+(cd "$run" && sha256sum --quiet -c results.sha256)
+mkdir "$work"
+cd "$work"
+echo "@VALIDATION_HASH@  $root/@VALIDATION@.tgz" | sha256sum -c -
+tar -xzf "$root/@VALIDATION@.tgz"
+if python3 -B validation/validate.py "$run/output/Budget.csv" report --require-outlets --observations gauges --baseline-only; then
+  status=0
+else
+  status=$?
+fi
+cat report/budgets.csv
+cat report/usgs/scores.csv
+sha256sum report/validation.json report/usgs/*.csv
+test -s report/usgs/matched_daily.csv
+export RUN_OUTPUT="$run/output" MASK="$casepath/input/mask.bin"
+python3 -B - <<'PY'
+import csv, os, sys
+from pathlib import Path
+import numpy as np
+sys.path.insert(0, "fields")
+import fields
+lookup, count, digest = fields.active_index(Path(os.environ['MASK']), fields.SHAPE)
+snapshots = fields.inventory(Path(os.environ['RUN_OUTPUT']))
+assert sorted(snapshots) == '@SNAPSHOTS@'.split(',')
+with open("ranges.csv","x") as stream:
+    table=csv.writer(stream)
+    table.writerow(["timestamp","field","min","max","rms","cells","snapshot_sha256"])
+    for date,files in sorted(snapshots.items()):
+        ref, fingerprint, rms = fields.load_reference(files,lookup,count)
+        for j,key in enumerate(fields.FIELDS):
+            col=ref[:,j]
+            table.writerow([date,key,col.min(),col.max(),rms[j],count,fingerprint])
+        print(date, count, fingerprint)
+        del ref
+PY
+echo "REFERENCE DIAGNOSTIC COMPLETE status=$status"
+exit "$status"

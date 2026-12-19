@@ -1,0 +1,107 @@
+#!/bin/bash
+#SBATCH --constraint=cpu
+#SBATCH --qos=regular
+#SBATCH --nodes=@NODES@
+#SBATCH --time=@LIMIT@
+#SBATCH --job-name=del-seed-@MODE@
+#SBATCH --output=seed-%j.log
+set -eo pipefail
+module swap gpu cpu
+module unload darshan
+module swap cray-mpich cray-mpich/@VERSION@
+export LD_LIBRARY_PATH="$CRAY_MPICH_DIR/lib:$LD_LIBRARY_PATH"
+export FI_CXI_OPTIMIZED_MRS=0 FI_CXI_PROV_KEY_CACHE=0 FI_CXI_MR_MATCH_EVENTS=1
+ulimit -s unlimited
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export LC_ALL=C
+unset DHSVM_TILE_COST_FILE DHSVM_RANK_PROFILE
+export DHSVM_COMM_PROFILE=0
+export DHSVM_SNAPSHOTS=2012033121
+root="$PWD"
+casepath="$root/@CASE@"
+seed="$root/@SEED@"
+source_state="$root/@STATE@"
+bin="$root/@BIN@/model/DHSVM/sourcecode/DHSVM"
+echo 'DHSVM_SEED variant=reference layout=STRIPED ranks=@RANKS@ mode=@MODE@'
+ranks=@RANKS@
+layout=STRIPED
+dest="$root/seed-$SLURM_JOB_ID"
+cd "$casepath"
+echo '@SHA@  all.sha256' | sha256sum -c -
+sha256sum --quiet -c all.sha256
+cd "$seed"
+echo '@SEED_HASH@  seed01.sha256' | sha256sum -c -
+sha256sum --quiet -c seed01.sha256
+test "$(ls -1 seedmet | wc -l)" -eq 885
+test "$(ulimit -Sn)" -ge 1024
+mkdir "$dest"
+cd "$dest"
+ln -s "$casepath/input" input
+ln -s "$seed/seedmet" gridmet
+ln -s "$source_state" state
+mkdir output
+echo "@BIN_HASH@  $bin" | sha256sum -c -
+sha256sum state/*State.* > state.sha256
+test "$(wc -l < state.sha256)" -eq 4
+echo '@STATE_HASH@  state.sha256' | sha256sum -c -
+sha256sum "$bin" "$casepath/all.sha256" "$seed/seed01.sha256" state.sha256 > manifest.txt
+cat state.sha256 >> manifest.txt
+cat manifest.txt
+ldd "$bin" | grep libmpi_
+test "$(ldd "$bin" | grep -c libmpi_)" -eq 1
+test "$(ldd "$bin" | grep -c "$CRAY_MPICH_DIR/lib/libmpi_")" -eq 1
+# Reuse the same assumed April initial conditions at the beginning of the lead-in.
+# Relabel only local links. The source files and their hash inventory are unchanged.
+mkdir initial
+for f in state/*State.*; do
+  name="$(basename "$f")"
+  test "$name" != "${name/2012/2010}"
+  ln -s "$dest/$f" "initial/${name/2012/2010}"
+done
+start=04/01/2010-00
+end=03/31/2012-21
+dumps=1
+rows=5848
+sed -E -e "s|^Model Start =.*|Model Start = $start|" -e "s|^Model End =.*|Model End = $end|" \
+ -e 's|^State Date 1 =.*|State Date 1 = 04/01/2012-00|' -e 's|\./state/|./initial/|g' \
+ -e "s/^Number of Model States =.*/Number of Model States = $dumps/" \
+ -e "/^\[TERRAIN\]/a Decomposition = $layout" "$casepath/spinup.in" > run.in
+grep -E '^(Model Start|Model End|Decomposition|Shading |State Date|Number of Model States)' run.in
+# PNNL writes some replicated text output from every rank. Keep those files
+# separate so a shared path cannot be truncated by another process.
+cat > rank.sh <<'SH'
+set -eu
+dir="$PWD"
+if (( SLURM_PROCID > 0 )); then
+  mkdir -p "replicas/$SLURM_PROCID/output"
+  cd "replicas/$SLURM_PROCID"
+  ln -s "$dir/input" input
+  ln -s "$dir/gridmet" gridmet
+  ln -s "$dir/initial" initial
+fi
+exec "$1" "$dir/run.in"
+SH
+date -u
+TIMEFORMAT='DHSVM_LAUNCH seconds=%3R'
+time srun -N "$SLURM_JOB_NUM_NODES" -n "$ranks" -c2 --cpu-bind=cores --distribution=block:block --kill-on-bad-exit=1 \
+  bash rank.sh "$bin" > run.log 2>&1 || { tail -40 run.log; exit 1; }
+date -u
+if [[ -n "$DHSVM_SNAPSHOTS" ]]; then
+  python3 "$root/@TOOLS@/collate_snapshots.py" "$dest" --ranks "$ranks" --dates "$DHSVM_SNAPSHOTS"
+fi
+grep -E '^(DHSVM_INIT|DHSVM_WEIGHTS|DHSVM_PHASE|DHSVM_WALL|global NumCells|END OF MODEL RUN)' run.log
+grep -q '^DHSVM_WALL steps=5848 ' run.log
+grep -q 'stations=885 consistent=1 .*active=4116905 .*missing=0 out_of_tolerance=0' run.log
+grep -q '^DHSVM_INIT seconds=' run.log
+grep -q '^END OF MODEL RUN' run.log
+# Keep catalog and weight signatures for the two seed runs and compare before use.
+grep -q 'catalog=@CATALOG@ .*nonzero=9141608 .*weights_xor=@WXOR@ weights_sum=@WSUM@' run.log
+awk -F, -v rows="$rows" 'NR>1{r+=$26; p+=$6; q+=$22} END{print "BUDGET",NR-1,r,p,q; if(NR!=1+rows || NF!=35 || p<=0 || q<=0)exit 1}' output/Budget.csv
+awk -F, -v rows="$rows" 'END{if(NR!=rows+1 || NF!=380)exit 1}' output/Outlets.csv
+if (( dumps )); then
+  sha256sum output/*State.* > states.sha256
+  wc -l output/Channel.State.*
+  test "$(wc -l < output/Channel.State.04.01.2012.00.00.00)" -eq 8943
+fi
+sha256sum run.in output/Budget.csv output/Outlets.csv output/Streamflow.Only > results.sha256
+echo 'RUN COMPLETE'

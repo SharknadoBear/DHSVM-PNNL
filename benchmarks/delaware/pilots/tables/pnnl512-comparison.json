@@ -1,0 +1,22 @@
+{
+  "model_utc_offset_hours": -5,
+  "timestep_hours": 3,
+  "timestamp_label": "start",
+  "observation_zone": "America/New_York",
+  "exclude_estimated": false,
+  "records": {
+    "01463500": "USGS_01463500",
+    "01474500": "USGS_01474500",
+    "01465798": "USGS_01465798",
+    "01467048": "USGS_01467048",
+    "01467081": "USGS_01467081",
+    "01467087": "USGS_01467087",
+    "01467150": "USGS_01467150",
+    "01477000": "USGS_01477000",
+    "01481500": "USGS_01481500"
+  },
+  "observations_sha256": "7b98f949320eda37cfbd49808b1a3453ccd27c842d1d06279422e004c26dd1c2",
+  "model_sha256": {
+    "reference": "30e5c884627ddf49371c0950f966b51e093e5ce4875c31cf423b7c9002847046"
+  }
+}

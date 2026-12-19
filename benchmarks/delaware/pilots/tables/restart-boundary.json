@@ -1,0 +1,48 @@
+{
+  "budget_sha256": {
+    "continuous": "7f2bf7a480aed90ae19e49403720ce4f5c025c12245b998590ff4bd3c3a4f9e8",
+    "restart": "8b152481d72ae7a50e034a8365b0c1c24980037dd77add560029e142db8c5a4b",
+    "spinup": "3f8f83e0f07649e8685c7a2f50ff1345472dcdfeaf2d25bd8195e2f809c8407a"
+  },
+  "checkpoint_source": "spinup",
+  "checked_adjacent_outputs": true,
+  "evaluation_steps": 2920,
+  "area_m2": 33346930500,
+  "boundary_time": "2013-04-01T00:00:00",
+  "clock": "interval start, fixed UTC-05:00",
+  "differences": "restart minus continuous, stores at interval end, fluxes per interval",
+  "interpretation": "Loaded component stores are unobserved. The reset prediction assumes only signed SatFlow and detention are set to zero.",
+  "land": {
+    "continuous_before_m3": 21418387245.74855,
+    "source_before_m3": 21418387245.74675,
+    "inferred_restart_before_m3": 21419260961.167118,
+    "jump_from_source_m3": 873715.4203681946,
+    "jump_from_source_mm": 0.026200774921943552,
+    "before_diff_vs_continuous_m3": 873715.4185676575,
+    "source_components_m3": {
+      "soil": 20670846589.923073,
+      "satflow": -873715.4203676011,
+      "surface": 42298193.30887762,
+      "detention": 0.0,
+      "canopy": 2512530.9303806163,
+      "swe": 703603647.004789
+    },
+    "reset_only_prediction_m3": 873715.4203676011,
+    "remainder_after_reset_m3": 5.934853106737137e-07
+  },
+  "channel": {
+    "continuous_before_m3": 466238766.0621336,
+    "source_before_m3": 466238753.49219465,
+    "inferred_restart_before_m3": 466238710.29643357,
+    "jump_from_source_m3": -43.19576108455658,
+    "jump_from_source_mm": -1.2953444421085947e-06,
+    "before_diff_vs_continuous_m3": -55.76570004224777
+  },
+  "annual_reconciliation_m3": {
+    "initial_storage_diff": 873659.6528676152,
+    "net_external_input_diff": -874238.7372290717,
+    "residual_diff": 1277.1099583088303,
+    "final_storage_diff": 698.0255966186523,
+    "closure_error": 2.3372695068246685e-07
+  }
+}

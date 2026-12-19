@@ -1,0 +1,4 @@
+variant,layout,ranks,status,reason
+reference,MASKED,128,UNSUPPORTED,Delaware mask Perlmutter preflight found 10 empty ranks on GA 8x16. PNNL SlopeAspect.c sorts zero cells.
+reference,MASKED,256,UNSUPPORTED,Delaware mask Perlmutter preflight found 28 empty ranks on GA 8x32. PNNL SlopeAspect.c sorts zero cells.
+reference,MASKED,512,UNSUPPORTED,Delaware mask Perlmutter preflight found 70 empty ranks on GA 8x64. PNNL SlopeAspect.c sorts zero cells.

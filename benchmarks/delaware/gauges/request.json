@@ -1,0 +1,22 @@
+{
+  "name": "delaware-2013-14",
+  "source": "USGS NWIS daily values and monitoring locations",
+  "sites": {
+    "01463500": "Delaware",
+    "01474500": "Schuylkill",
+    "01465798": "Poquessing",
+    "01467048": "Pennypack",
+    "01467081": "Pennsauken",
+    "01467087": "Frankford",
+    "01467150": "Cooper",
+    "01477000": "Chester",
+    "01481500": "Brandywine"
+  },
+  "start": "2013-04-01",
+  "end": "2014-03-31",
+  "parameter_code": "00060",
+  "statistic_id": "00003",
+  "variables": ["discharge_m3s", "discharge_cfs"],
+  "estimated_mb": 20,
+  "estimate_basis": "3285 daily records at up to 4 KiB plus 7 MiB for site metadata, QC tables, smoke test and diagnostics."
+}

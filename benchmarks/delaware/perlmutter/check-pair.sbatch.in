@@ -1,0 +1,56 @@
+#!/bin/bash
+#SBATCH --constraint=cpu
+#SBATCH --qos=debug
+#SBATCH --nodes=1
+#SBATCH --time=00:10:00
+#SBATCH --job-name=dhsvm-tile-test
+#SBATCH --output=tiles-%j.log
+set -eo pipefail
+module swap gpu cpu
+module unload darshan
+module swap cray-mpich cray-mpich/@VERSION@
+export LD_LIBRARY_PATH="$CRAY_MPICH_DIR/lib:$LD_LIBRARY_PATH"
+export FI_CXI_OPTIMIZED_MRS=0 FI_CXI_PROV_KEY_CACHE=0 FI_CXI_MR_MATCH_EVENTS=1
+ulimit -s unlimited
+export OMP_NUM_THREADS=1 CC=cc CXX=CC
+root="$PWD"
+work="$root/tiles-$SLURM_JOB_ID"
+ga="$root/@LIBRARY@/ga-install"
+mkdir "$work"
+cd "$work"
+tar -xzf "$root/@MPI@.tgz"
+for variant in reference mpi; do
+mkdir "$work/$variant"
+cd "$work/$variant"
+flags=()
+if [ "$variant" = mpi ]; then flags=(--indexed-startup --active-cells --scatter-maps --land-loop); fi
+python3 "$work/parallel/prepare.py" "$root/pnnl-29da294.tgz" src --variant "$variant" --audit --profile "${flags[@]}"
+cmake -S src -B model -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-fcommon -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=int-conversion" \
+ -DGA_INCLUDE_DIR="$ga/include/ga" -DGA_LIBRARY="$ga/lib/libga.a" -DARMCI_LIBRARY="$ga/lib/libarmci.a" -DGA_EXTRA_LIBS="$ga/lib/libcomex.a;m;pthread" \
+ -DCHECK_COMPILATION_ONLY=ON -DDHSVM_USE_NETCDF=OFF -DDHSVM_USE_X11=OFF -DDHSVM_USE_RBM=OFF
+cmake --build model --target DHSVM -j 12
+bin="$work/$variant/model/DHSVM/sourcecode/DHSVM"
+sha256sum "$bin"
+ldd "$bin" | grep libmpi_
+test "$(ldd "$bin" | grep -c libmpi_)" -eq 1
+export DHSVM_COMM_PROFILE=1
+specs="STRIPED-1 STRIPED-4"
+if [ "$variant" = mpi ]; then specs="BALANCED-1 STRIPED-4 BALANCED-4 BALANCED-8";fi
+for spec in $specs; do
+  ranks=$(echo "$spec" | cut -d- -f2)
+  method=$(echo "$spec" | cut -d- -f1)
+  dir="$work/$variant/$spec"
+  mkdir -p "$dir/TestCase/Chiwawa/output" "$dir/run/job"
+  tar -C "$dir" -xzf "$root/chiwawa-fixed.tgz"
+  cd "$dir/run/job"
+  deck=../../TestCase/Chiwawa/INPUT.Chiwawa.Baseline
+  sed -i "/^\[TERRAIN\]/a Decomposition = $method" "$deck"
+  sed -i -E 's/^Interpolation[[:space:]]*=.*/Interpolation = VARCRESS/' "$deck"
+  grep -E ' 0[[:space:]]+SAVE"Chiwawa"' ../../TestCase/Chiwawa/input/stream.network.dat
+  export DHSVM_SNAPSHOTS=1970100100,1970100721
+  echo "Testing $variant $spec"
+  srun -N1 -n "$ranks" -c 2 --cpu-bind=cores --kill-on-bad-exit=1 "$bin" "$deck" >run.log 2>&1 || { tail -50 run.log; exit 1; }
+  grep -E '^DHSVM_COMM|^DHSVM_INIT|^DHSVM_WEIGHTS|^TILE |DHSVM_WALL|END OF MODEL RUN' run.log
+  awk -F, 'NR>1{r+=$26; p+=$6; q+=$22} END{print "PILOT_BUDGET",NR-1,r,p,q; if(NR!=57 || q<=0 || r>0.001*p || r< -0.001*p)exit 1}' ../../TestCase/Chiwawa/output/Budget.csv
+done
+done

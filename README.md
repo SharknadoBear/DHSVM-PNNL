@@ -1,5 +1,7 @@
 <h1>Distributed Hydrology Soil Vegetation Model (DHSVM) </h1>
 
+For the experimental MPI solver, see [parallel modifications and build instructions](DHSVM/parallel/README.md). The [Delaware benchmark](benchmarks/delaware/README.md) documents the reconstructed case and validation procedure.
+
 This repository serves as the public source code repository of the Distributed Hydrology Soil Vegetation Model (DHSVM). You can find DHSVM documentation, and selected past and ongoing DHSVM-based research & projects on the <a href="https://dhsvm.pnnl.gov/">DHSVM website </a>.
 
 DHSVM (<a href="http://onlinelibrary.wiley.com/doi/10.1029/94WR00436/abstract">Wigmosta et al., 1994</a>) numerically represents with high spatial resolution (typically on the order of 100 m) the effects of local weather, topography, soil type, and vegetation on the hydrology within watersheds. The model is used to study the impacts of climate change, land use change, forest management practices, flooding, glacier dynamics, stream temperature and stream quality.
