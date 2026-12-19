@@ -36,3 +36,16 @@ python plot_scaling.py "$out/scaling.json" "$out/scaling.png"
 ```
 
 The plot accepts complete PASS and FAIL reports from `scaling.py analyze`. It checks the expected groups, repeats, summary metrics and decisions before writing PNG, PDF or SVG. Retain the original CSV and logs for validation. The figure shows annual wall time, speedup, parallel efficiency and the time reduction for MPI BALANCED against the fastest eligible reference at each target. Positive reductions indicate faster runs. The dashed line marks 20%. The verdicts also account for efficiency and the three matched pairs.
+
+### Time by model stage
+
+Use Python 3.11+, NumPy and Matplotlib with the [69 measurements and corresponding verified timing rows](verified.md).
+
+```sh
+python -m unittest -v test_plot_stages
+python plot_stages.py "$out/measured.csv" "$out/runs.csv" "$out/stages.pdf"
+```
+
+[plot_stages.py](plot_stages.py) checks the identity, timing and stage statistics for all 69 rows. At 128, 256 and 512 cores it selects the repetition with the median net loop time for each configuration, using the lowest repeat number in a tie. The six colored segments show that repetition’s mean duration across ranks for each stage. The tick marks the slowest rank’s net loop. A gap can reflect load imbalance and time spent outside the stage timers. Communication and synchronization can occur within the stages.
+
+Compare MPI tiles with MPI strips to assess the layout. Compare MPI strips with PNNL strips to measure the combined effect of the implementation changes on the same rectangles. The annual runs disable detailed message counters. The [pilot data](../pilots/README.md#reversed-order-at-512-ranks) give message counts and routing payloads for a separate period.

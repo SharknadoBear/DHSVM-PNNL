@@ -49,7 +49,7 @@ The output states dated April 1, 2012 are possible starting conditions for the o
 
 Use the **nominal April 1, 2012 state** produced by 5,848 PNNL steps from April 2010 on 512 ranks. All layouts then advance 2,920 spin-up steps followed by 2,920 evaluation steps without interruption. The initial state is shared. The assigned rectangles and the order of floating-point additions can differ.
 
-The [extended storage series](../pilots/tables/extended/storage-sensitivity.csv) shows that after three years of spin-up the wetter case retained 0.595 mm more water, including 0.00030 mm in the channels. The separation fell to 0.499 mm at the end of the study year. These small basin averages can coexist with local soil moisture differences. Neither run establishes a unique equilibrium.
+The [extended storage series](../pilots/tables/extended/storage-sensitivity.csv) shows that after three years of spin-up the wetter case retained 0.595 mm more water, including 0.00030 mm in the channels. The separation fell to 0.499 mm at the end of the study year. [Cell-level checks](../pilots/tables/extended/fields.csv) still found local differences. At the last step, the largest difference in top-layer moisture was 0.381 m³/m³ and the basin-wide RMSE was 0.00463 m³/m³. Snow water equivalent matched on that date. The discharge check establishes reduced sensitivity at the gauges. Both simulations retain sensitivity to initialization at some cells.
 
 | Sensitivity of the study year to starting water | One year of spin-up | Three years of spin-up |
 | --- | ---: | ---: |
