@@ -36,9 +36,9 @@ def observations(rows):
                 or min(init, audit) < 0 or loop <= 0 or launch <= 0
                 or launch + .00051 < init + loop + audit):
             raise ValueError(f"row {n}: invalid configuration or short-pilot clock")
-        # Keep one-time costs fixed, including any observed launcher overhead.
+        # Keep process launch/teardown separate from per-cell initialization.
         samples[key].setdefault(ranks, []).append(
-            (max(init, launch - loop - audit), loop / steps, audit / steps, proxy))
+            (init, max(0., launch - init - loop - audit), loop / steps, audit / steps, proxy))
     if not any(samples.values()):
         raise ValueError("no pilot rows")
     return samples
@@ -62,14 +62,17 @@ def forecast(rows, steps=5840, reserve_factor=None):
                     one_core[variant] = dict(status="unavailable")
                 continue
             anchor = max((p for p in measured if p <= ranks), default=min(measured))
-            fixed, loop, audit, proxy = zip(*measured[anchor])
+            init, overhead, loop, audit, proxy = zip(*measured[anchor])
             scale = anchor / ranks
+            # When projecting down, allow for a larger local VARCRESS sort.
+            # When projecting up, do not assume initialization gets cheaper.
+            fixed = median(t * max(1., scale) + extra for t, extra in zip(init, overhead))
             loop_s, audit_s = median(loop) * scale, median(audit) * scale
-            launch = median(fixed) + steps * (loop_s + audit_s)
+            launch = fixed + steps * (loop_s + audit_s)
             source = ("observed_rank" if anchor == ranks else
                       "ideal_scale_up" if anchor < ranks else "provisional_from_higher_rank")
             entry.update(source=source, anchor_ranks=anchor, samples=len(loop),
-                         diagnostics_proxy=any(proxy), fixed_s=median(fixed),
+                         diagnostics_proxy=any(proxy), fixed_s=fixed,
                          loop_s_per_step=loop_s, diagnostic_s_per_step=audit_s, launch_s=launch)
             if ranks == 1:
                 one_core[variant] = dict(status="pilot_anchored" if anchor == 1 else "provisional",

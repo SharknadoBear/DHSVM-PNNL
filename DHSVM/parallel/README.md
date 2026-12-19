@@ -28,7 +28,7 @@ git -C "$PNNL" archive --prefix=ref/ --format=tar.gz -o "$work/pnnl-29da294.tgz"
 python3 DHSVM/parallel/prepare.py "$work/pnnl-29da294.tgz" "$work/reference" \
   --variant reference --audit --profile
 python3 DHSVM/parallel/prepare.py "$work/pnnl-29da294.tgz" "$work/mpi" \
-  --variant mpi --indexed-startup --active-cells --scatter-maps --land-loop --audit --profile
+  --variant mpi --indexed-startup --active-cells --scatter-maps --land-loop --stream-cells --fuse-output --audit --profile
 ```
 
 Use the [Perlmutter build and launch instructions](../../benchmarks/delaware/perlmutter/README.md) for the complete GNU, Cray MPICH and GA configuration. For production use without Delaware diagnostics, omit `--audit --profile`. The ordinary reference without instrumentation is available by omitting these flags from the first command. Use identical clock settings on both sides of a timed comparison.

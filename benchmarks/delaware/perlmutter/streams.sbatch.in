@@ -25,6 +25,7 @@ work="$root/@TEST@-$SLURM_JOB_ID"
 case "@TEST@" in
   streams) trial=cached; flags=() ;;
   fuse) trial=fused; flags=(--fuse-output) ;;
+  geometry) trial=tiles ;;
   *) exit 2 ;;
 esac
 mkdir "$work"
@@ -35,6 +36,7 @@ sha256sum --quiet -c all.sha256
 test "$(ls -1 gridmet | wc -l)" -eq 885
 test "$(ulimit -Sn)" -ge 1024
 
+if [[ "$trial" != tiles ]]; then
 export CC=cc CXX=CC
 ga="$root/@LIBRARY@/ga-install"
 cd "$work"
@@ -47,14 +49,21 @@ cmake -S src -B model -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-fcommon -Wno-
  -DGA_INCLUDE_DIR="$ga/include/ga" -DGA_LIBRARY="$ga/lib/libga.a" -DARMCI_LIBRARY="$ga/lib/libarmci.a" -DGA_EXTRA_LIBS="$ga/lib/libcomex.a;m;pthread" \
  -DCHECK_COMPILATION_ONLY=ON -DDHSVM_USE_NETCDF=OFF -DDHSVM_USE_X11=OFF -DDHSVM_USE_RBM=OFF
 cmake --build model --target DHSVM -j 12
+fi
 
 base="$root/@CONTROL@/model/DHSVM/sourcecode/DHSVM"
 echo "@CONTROL_HASH@  $base" | sha256sum -c -
 unset DHSVM_TILE_COST_FILE
-for spec in base-1 "$trial-1" "$trial-2" base-2; do
+control=base
+if [[ "$trial" = tiles ]]; then control=strips; fi
+for spec in "$control-1" "$trial-1" "$trial-2" "$control-2"; do
   layout=BALANCED
   bin="$base"
-  if [[ "$spec" = "$trial"-* ]]; then bin="$work/model/DHSVM/sourcecode/DHSVM"; fi
+  if [[ "$trial" = tiles ]]; then
+    if [[ "$spec" = strips-* ]]; then layout=STRIPED; fi
+  elif [[ "$spec" = "$trial"-* ]]; then
+    bin="$work/model/DHSVM/sourcecode/DHSVM"
+  fi
   echo "Testing $spec $layout $ranks"
   dest="$work/$spec"
 mkdir "$dest"
@@ -112,6 +121,10 @@ fi
 test "$(wc -l < RankTimings.csv)" -eq "$((ranks+1))"
 echo 'PILOT COMPLETE'
 done
+if [[ "$trial" = tiles ]]; then
+  echo 'GEOMETRY COMPLETE'
+  exit 0
+fi
 for run in "$trial-1" "$trial-2" base-2; do
   cmp "$work/base-1/results.sha256" "$work/$run/results.sha256"
   if [[ "$trial" = fused ]]; then cmp "$work/base-1/totals.sha256" "$work/$run/totals.sha256"; fi

@@ -13,26 +13,33 @@ export LD_LIBRARY_PATH="$CRAY_MPICH_DIR/lib:$LD_LIBRARY_PATH"
 export FI_CXI_OPTIMIZED_MRS=0 FI_CXI_PROV_KEY_CACHE=0 FI_CXI_MR_MATCH_EVENTS=1
 ulimit -s unlimited
 export OMP_NUM_THREADS=1 CC=cc CXX=CC
+module -t list
+cc --version
+cmake --version
 root="$PWD"
 work="$root/tiles-$SLURM_JOB_ID"
 ga="$root/@LIBRARY@/ga-install"
 mkdir "$work"
 cd "$work"
+sha256sum "$root/@MPI@.tgz" "$root/pnnl-29da294.tgz" "$root/chiwawa-fixed.tgz" \
+  "$ga/lib/libga.a" "$ga/lib/libarmci.a" "$ga/lib/libcomex.a"
 tar -xzf "$root/@MPI@.tgz"
 for variant in reference mpi; do
 mkdir "$work/$variant"
 cd "$work/$variant"
 flags=()
-if [ "$variant" = mpi ]; then flags=(--indexed-startup --active-cells --scatter-maps --land-loop); fi
+if [ "$variant" = mpi ]; then flags=(--indexed-startup --active-cells --scatter-maps --land-loop --stream-cells --fuse-output); fi
 python3 "$work/parallel/prepare.py" "$root/pnnl-29da294.tgz" src --variant "$variant" --audit --profile "${flags[@]}"
 cmake -S src -B model -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-fcommon -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=int-conversion" \
  -DGA_INCLUDE_DIR="$ga/include/ga" -DGA_LIBRARY="$ga/lib/libga.a" -DARMCI_LIBRARY="$ga/lib/libarmci.a" -DGA_EXTRA_LIBS="$ga/lib/libcomex.a;m;pthread" \
  -DCHECK_COMPILATION_ONLY=ON -DDHSVM_USE_NETCDF=OFF -DDHSVM_USE_X11=OFF -DDHSVM_USE_RBM=OFF
 cmake --build model --target DHSVM -j 12
 bin="$work/$variant/model/DHSVM/sourcecode/DHSVM"
+cat model/DHSVM/sourcecode/CMakeFiles/DHSVM.dir/{flags.make,link.txt}
 sha256sum "$bin"
 ldd "$bin" | grep libmpi_
 test "$(ldd "$bin" | grep -c libmpi_)" -eq 1
+test "$(ldd "$bin" | grep -c "$CRAY_MPICH_DIR/lib/libmpi_")" -eq 1
 export DHSVM_COMM_PROFILE=1
 specs="STRIPED-1 STRIPED-4"
 if [ "$variant" = mpi ]; then specs="BALANCED-1 STRIPED-4 BALANCED-4 BALANCED-8";fi

@@ -2,10 +2,22 @@ import unittest
 
 import numpy as np
 
-from screen import balanced, find_splits, ga_shape, grid, integral, screen
+from screen import balanced, check_transport, find_splits, ga_shape, grid, integral, screen
 
 
 class TestScreen(unittest.TestCase):
+    def test_transport_checks_rank_bounds_and_counts(self):
+        mask = np.ones((8, 8), dtype=bool)
+        log = "\n".join(f"SCREEN_TILE mode={mode} ranks=2 rank={r} "
+                        f"x0={x} y0=0 nx={width} ny=8 active={width*8}"
+                        for mode in ("MASKED", "STRIPED")
+                        for r, x, width in [(0, 0, 3), (1, 3, 5)])
+        check_transport(mask, 2, log)
+        for bad in (log.split("\n", 1)[1], log.replace("x0=3", "x0=4"),
+                    log.replace("active=24", "active=25"), log + "\n" + log):
+            with self.assertRaises(ValueError):
+                check_transport(mask, 2, bad)
+
     def test_ga_shape(self):
         # Regular GA backing store in two Chiwawa BALANCED pilot logs.
         self.assertEqual(ga_shape(300, 425, 4), (4, 1))

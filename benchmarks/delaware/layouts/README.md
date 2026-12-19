@@ -8,7 +8,19 @@ cc -std=c99 -O2 -IDHSVM/parallel/src DHSVM/parallel/src/tiles.c DHSVM/parallel/t
 python -m unittest discover -s benchmarks/delaware/layouts -v
 python benchmarks/delaware/layouts/screen.py "$case/input/mask.bin" "$out/layouts.csv" > "$out/preflight.csv"
 python benchmarks/delaware/layouts/screen.py "$case/input/mask.bin" "$out/layouts.csv" --ranks 128 256 512 --enumerate
+python benchmarks/delaware/layouts/plot_layouts.py "$case/input/mask.bin" "$out/decomposition" --layouts "$out/layouts.csv"
 ```
+
+The final command requires Matplotlib. It draws the three 128-rank maps and reports workload statistics for 128 and 512 ranks in a PDF and PNG. Omit `--layouts` to use the checked-in splitter output.
+
+For a direct check against the [Perlmutter transport test](../perlmutter/check-transport.sbatch.in), set `testdir` to its output directory containing `screen-128.log`, `screen-256.log` and `screen-512.log`.
+
+```sh
+python benchmarks/delaware/layouts/screen.py "$case/input/mask.bin" "$out/layouts.csv" \
+  --ranks 128 256 512 --transport "$testdir"
+```
+
+The selected build matched all 1,792 rank records for STRIPED and MASKED, including the rank IDs, rectangle bounds, active counts and empty ranks. The test exercised the original decomposition routines without entering the terrain sort. All 16 synthetic exchange cases passed, covering four layouts at 1, 3, 4 and 8 ranks.
 
 A positive `empty` count flags an unsafe layout for the pinned PNNL build. The CSV retains these rows for audit. A zero exit code means the screen ran successfully. Invalid cut sequences or a malformed C layout stop the screen.
 

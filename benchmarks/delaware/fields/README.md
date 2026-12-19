@@ -1,5 +1,7 @@
 # Cell-by-cell DHSVM snapshot comparison
 
+The [snapshot archive guide](archive.md) describes how to preserve the original rank files and verify their SHA-256 hashes after reconstruction.
+
 Use Python 3.11 or newer with NumPy. Run the commands from this directory. Write results outside the repository. Use the same initial state, mask, forcing, timestep and diagnostic dates in the reference, PNNL repeats and each candidate.
 
 ## 1. Estimate tolerances before evaluating candidates

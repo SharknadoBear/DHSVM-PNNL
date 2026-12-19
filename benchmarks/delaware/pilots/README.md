@@ -141,3 +141,57 @@ The [short-run table](tables/short.csv) uses the four-day April 2012 case with s
 The one-rank PNNL test reached the 29-minute limit during startup. Its dense VARCRESS station sort alone uses 4,116,905 × 885² comparisons. The timeout gives a lower bound on startup time and no measurement of the integration rate. Continuous spin-up plus evaluation requires 5,840 intervals. To fit 48 hours, mean integration and diagnostic time together must be less than (172,800 seconds minus fixed costs) / 5,840 per step.
 
 For each paired eight-rank or one-rank test, use the [profile launcher](../perlmutter/profile.sbatch.in) with the two configurations `reference-STRIPED` and `mpi-BALANCED`. Use the regular CPU queue for long tests. [short.py](short.py) takes the two build digests as `--pnnl` and `--mpi` and one `--profile` argument per run directory. It verifies inputs and product hashes, all recorded gauge and outlet values and phase clocks. Supply its CSV output to [forecast.py](../perlmutter/forecast.py) along with the high-rank profile rows to estimate resource needs.
+
+## Stream cells and basin output
+
+The [stream cache](tables/streams.csv), [output fusion](tables/fuse.csv) and [cache removal](tables/omit.csv) tests use equal-active-cell tiles. Each comparison follows the same order, control then test followed by test then control. The seconds below cover the 984 steps from July 1 through October 31, 2012. All configurations first advanced 728 steps from April 1. Positive savings mean a shorter loop. The percentages compare the two-run means within an allocation.
+
+| Change | Ranks | Control (s) | Test (s) | Savings |
+| --- | ---: | ---: | ---: | ---: |
+| Cache local stream cells | 128 | 62.021, 61.390 | 62.223, 61.572 | −0.31% |
+| Cache local stream cells | 512 | 14.980, 15.005 | 14.923, 14.863 | 0.67% |
+| Fuse output with cache enabled | 128 | 62.375, 62.316 | 55.092, 55.590 | 11.23% |
+| Fuse output with cache enabled | 512 | 14.859, 14.767 | 13.215, 13.329 | 10.41% |
+| Remove cache with fusion enabled | 128 | 55.361, 55.397 | 55.653, 55.409 | −0.27% |
+| Remove cache with fusion enabled | 512 | 13.339, 13.224 | 13.501, 13.453 | −1.47% |
+
+Moving precipitation, evaporation and snow totals into the vertical loop reduced mean output time per rank from 14.01 to 7.37 s at 128 ranks and from 2.87 to 1.29 s at 512. It increased vertical time slightly. Both passes at both counts still finished sooner. The cache alone had mixed effects. Removing it after fusion increased elapsed time in all four pairs, although the smallest difference was only 0.012 s. The [selected build](../perlmutter/check-pair.sbatch.in) keeps both changes. Two passes provide limited evidence for the small cache effect.
+
+Within each experiment at a given rank count, all four SHA-256 inventories agreed on the deck, budget, outlets and gauge text for the full 1,712 steps. Both experiments with fusion also checked `Aggregated.Values`, `Mass.Balance`, `Mass.Final.Balance` and `Stream.Flow`. The fusion test binary and the cache-removal control share digest `ddafa31315ed8bdccf034803eac91fa9b3c38db7f0afd978d5a0e31deb5b6546`. The [launch instructions](../perlmutter/README.md) explain the labels and timing reset. These data measure incremental changes to the MPI code on pre-study dates.
+
+## Selected paired build
+
+The selected [MPI source](https://github.com/SharknadoBear/DHSVM-PNNL/tree/021eca460316af2cc00b50adf3850a4313c4e28b/DHSVM/parallel) uses equal active-cell weights. The [paired build](../perlmutter/check-pair.sbatch.in) applies the switches in the [modification guide](../../../DHSVM/parallel/README.md) to the same pinned PNNL source as the instrumented reference. The test used GNU 14.3.0 with `-O3 -DNDEBUG`, CMake 3.28.3, Global Arrays 5.9.2 and Cray MPICH 8.1.33 on Perlmutter CPUs. SHA-256 fingerprints in the [Chiwawa table](tables/chiwawa.csv) identify the executables used in these checks. The PNNL binary matches the [eight-rank pilot](tables/short.csv).
+
+The [Chiwawa fixture](../perlmutter/chiwawa.py) used 55,046 active cells, 13 stations and one terminal reach. The PNNL runs used one and four ranks. The MPI runs used one, four and eight balanced tiles and a four-strip control. All six runs had identical weather signatures and identical full-precision gauge volumes at each of the 56 steps, totaling 24,397,763.32 m³. Absolute combined residuals were below 0.000193% of precipitation. The input fixture sets the outlet marker to zero and uses VARCRESS interpolation.
+
+### Delaware cold start
+
+[Four-day profiles of the selected pair](tables/selected.csv) cover April 1–4, 2012 using the same launch order and diagnostics as MPI07. Each value is one measurement, in seconds. The launch column covers initialization, the loop, diagnostics and shutdown.
+
+| Ranks | PNNL loop | MPI balanced loop | MPI striped loop | Launch, PNNL / balanced / striped |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 12.924 | 2.042 | 2.040 | 48.712 / 27.460 / 11.343 |
+| 256 | 8.069 | 1.051 | 0.994 | 36.137 / 27.465 / 10.717 |
+| 512 | 5.635 | 0.616 | 0.518 | 32.421 / 26.764 / 10.873 |
+
+The balanced loop was 84–89% shorter than the PNNL loop. The striped MPI control also ran faster than PNNL at all three counts. At 512 ranks it took 0.098 s less than balanced MPI. The largest difference in phase means was step initialization, 0.126 s on balanced tiles versus 0.056 s on strips. Balanced always ran first here, which limits the interpretation of initialization and launch costs.
+
+All nine short runs had absolute combined residuals below 0.000079% of precipitation. Against PNNL at matching rank counts, the largest gauge-volume difference across the six MPI runs was 0.0000106%, and the maximum synchronous flow difference was 0.0000488% of the corresponding four-day peak. To reproduce the table, run [short.py](short.py) with the executable hashes from the Chiwawa table and a `--profile` directory for each of the three counts. These four-day tests cannot establish annual speedup, efficiency or accuracy.
+
+The earlier PNNL-only [April 4 limits](tables/selected-limits.json) remained fixed for an independent check of all nine runs, including the rebuilt PNNL runs. The [field report](tables/selected-fields.csv) and [comparison digests](tables/selected-comparison.json) show zero failures in 370,521,450 comparisons. The snapshot reference is the earlier 128-rank PNNL run. Labels `p`, `b` and `s` identify PNNL, balanced MPI and striped MPI. These exploratory limits apply to one pre-study date. The formal calibration requires the PNNL repeats for all four study-year dates.
+
+### Reversed order at 512 ranks
+
+The [longer geometry test](tables/geometry.csv) used the cached, fused pilot program with a July 1 clock reset. [Run strips first](../perlmutter/README.md), then tiles twice, then strips again. All four runs started April 1, 2012. [geometry_summary.py](../perlmutter/geometry_summary.py) checks the executable, inputs, active counts, outputs, clocks and communication counters.
+
+| Layout and order | Loop (s) | Step initialization (s) | Vertical (s) | Subsurface (s) | Channel (s) | Launch (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Strips 1 | 13.251 | 0.869 | 5.694 | 1.146 | 3.343 | 56.859 |
+| Tiles 1 | 13.283 | 1.126 | 5.716 | 1.278 | 2.918 | 39.858 |
+| Tiles 2 | 13.271 | 1.126 | 5.732 | 1.295 | 2.872 | 39.863 |
+| Strips 2 | 12.567 | 0.845 | 5.703 | 1.129 | 2.783 | 38.768 |
+
+The slowest launch again occurred first, now on strips. The 984-step tile loop took 0.24% and 5.60% longer than the corresponding strips, or 2.85% longer comparing means. Mean step initialization on tiles remained about 0.27 s higher per rank over July–October. The short-profile 18.8% loop gap narrowed with warm-up. The difference in run order and duration prevents attribution to a single cause.
+
+Across the 1,712 steps including warm-up, tiles reduced off-rank routing payload from 30.139 to 4.179 GB (86.1%) while increasing the message count from 6.737 million to 11.020 million. Average subsurface wait time per rank increased from about 0.79 s to 1.09 s. Against the first strip run, the largest July–October gauge-volume difference was 0.00000351% and the largest synchronous difference was 0.0000547% of peak. These results support retaining the strip control in the annual experiment.

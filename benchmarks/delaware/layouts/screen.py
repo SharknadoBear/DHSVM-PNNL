@@ -147,6 +147,26 @@ def check_chiwawa(raw, log):
         raise ValueError("Chiwawa rank extents or active counts differ")
 
 
+def check_transport(mask, ranks, log):
+    """Match each observed PNNL rectangle to the independent mask prediction."""
+    ny, nx = mask.shape
+    a = integral(mask)
+    modes = {"STRIPED": (1, ranks) if ny > nx else (ranks, 1),
+             "MASKED": ga_shape(nx, ny, ranks)}
+    for mode, (px, py) in modes.items():
+        xs, ys, cells = grid(a, px, py)
+        prefix = f"SCREEN_TILE mode={mode} "
+        records = [s for s in log.splitlines() if s.startswith(prefix)]
+        if len(records) != ranks:
+            raise ValueError(f"{mode}: expected exactly {ranks} tile records")
+        for r, actual in enumerate(records):
+            y, x = divmod(r, px)
+            expected = (f"{prefix}ranks={ranks} rank={r} x0={xs[x]} y0={ys[y]} "
+                        f"nx={xs[x+1]-xs[x]} ny={ys[y+1]-ys[y]} active={cells[y,x]}")
+            if actual != expected:
+                raise ValueError(f"Expected {expected}, found {actual}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("mask", type=Path, help="Delaware input/mask.bin")
@@ -154,6 +174,7 @@ def main():
     p.add_argument("--ranks", type=int, nargs="+", default=[2**i for i in range(10)])
     p.add_argument("--enumerate", action="store_true", help="include all other Cartesian factors")
     p.add_argument("--check-chiwawa", type=Path, nargs=2, metavar=("MASK_BIN", "RUN_LOG"))
+    p.add_argument("--transport", type=Path, help="directory containing screen-<ranks>.log per requested count")
     args = p.parse_args()
     if args.check_chiwawa:
         raw, log = args.check_chiwawa
@@ -162,6 +183,9 @@ def main():
     if hashlib.sha256(raw).hexdigest() != MASK_SHA256:
         p.error("expected the frozen Delaware binary mask (4,116,905 active cells)")
     mask = np.frombuffer(raw, dtype=np.uint8).reshape(DELAWARE) != 0
+    if args.transport:
+        for ranks in args.ranks:
+            check_transport(mask, ranks, (args.transport / f"screen-{ranks}.log").read_text(errors="replace"))
     rows = list(screen(mask, read_layouts(args.layouts), args.ranks, args.enumerate))
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(("method", "ranks", "px", "py", "empty", "min_active", "max_active",

@@ -51,6 +51,8 @@ The output states dated April 1, 2012 are possible starting conditions for the o
 
 Both runs closed the annual water budget within 0.0002% of precipitation. All nine [annual volume differences](../pilots/tables/restart-gauges.csv) were below 0.01%. Two three-hour flows exceeded 0.1% of the uninterrupted annual peak on April 1. South Branch Pennsauken reached 0.3314% at 12 and Cooper reached 0.1953% at 18, both in fixed UTC−05. These are differences between two PNNL runs. Preserve continuous integration across the study boundary for both implementations.
 
+The [distributed field comparison](../pilots/tables/restart-fields.csv) found a maximum absolute difference in top-layer volumetric water content of 0.00000632 immediately before the restart and 0.381 after the first step. The first-step RMSE over 4,116,905 cells was 0.00241. The maximum occurred at active cell 6090033, a sand cell in woody wetlands on reach 4625. At all five dates after reloading, the largest top-layer discrepancies occurred at stream cells. Four were sand in woody or emergent wetlands. To check the locations, use zero-based `row, col = divmod(max_cell, 1931)` with `soilclass.bin`, `veg.bin` and the first two columns (col, row) of `stream.map.dat`. These extrema describe the restart test alone.
+
 Advance PNNL twice from the same April 2012 state. Run through March 2014 without stopping in the first job. In the second, save a checkpoint after March 31, 2013 at 21 and reload it before the next interval. Retain the separate output directories below. Use the same processor count and station order. The diagnostic dates are March 31, 2013 at 21, April 1 at 00 and the four [formal snapshots](../perlmutter/README.md).
 
 ```bash

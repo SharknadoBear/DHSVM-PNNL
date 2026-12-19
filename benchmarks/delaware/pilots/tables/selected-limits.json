@@ -1,0 +1,123 @@
+{
+  "shape": [
+    4681,
+    1931
+  ],
+  "mask_sha256": "4819050d45521e32e8ca303624394ad4b8722c8a2975c3269030ce90a472a00e",
+  "active_cells": 4116905,
+  "timestamps": [
+    "2012040421"
+  ],
+  "reference_sha256": {
+    "2012040421": "edf0cd54effe2a3b884a78b8fd56123522aaa078e4f57b70ca729e017f8420e5"
+  },
+  "rank_counts": {
+    "reference": 128,
+    "p256": 256,
+    "p512": 512
+  },
+  "schema": "delaware_field_limits_v1",
+  "purpose": "Proposed limits from PNNL repeats only",
+  "safety": 2,
+  "precision_multiplier": 8,
+  "repeat_sha256": {
+    "p256": {
+      "2012040421": "e3b57dfc3c80e86272576dc7804ba6d7eeba5dde39446364b62e0ceb29196bea"
+    },
+    "p512": {
+      "2012040421": "1a51c3c90c8eafc86d2b8ff6bf95265e822f97d6c630573e57b23a2faf7567cc"
+    }
+  },
+  "limits": {
+    "moist0": {
+      "atol": 0.007086634635925293,
+      "rtol": 0.0004919287015781163,
+      "max_reference_rms": 0.2526934319846882,
+      "max_near_absolute_spread": 0.0035433173179626465,
+      "max_far_relative_spread": 0.00024596435078905817,
+      "absolute_floor": 2.4098723600834674e-07,
+      "relative_floor": 9.5367431640625e-07
+    },
+    "moist1": {
+      "atol": 9.834766387939453e-07,
+      "rtol": 0.0024114318414270547,
+      "max_reference_rms": 0.2566546145699616,
+      "max_near_absolute_spread": 4.917383193969727e-07,
+      "max_far_relative_spread": 0.0012057159207135273,
+      "absolute_floor": 2.447649141025177e-07,
+      "relative_floor": 9.5367431640625e-07
+    },
+    "moist2": {
+      "atol": 1.996755599975586e-06,
+      "rtol": 0.0010608386158024521,
+      "max_reference_rms": 0.25637224442110496,
+      "max_near_absolute_spread": 9.98377799987793e-07,
+      "max_far_relative_spread": 0.0005304193079012261,
+      "absolute_floor": 2.444956249438333e-07,
+      "relative_floor": 9.5367431640625e-07
+    },
+    "moist3": {
+      "atol": 6.556510925292969e-07,
+      "rtol": 0.0005557342023788376,
+      "max_reference_rms": 0.2613313288308904,
+      "max_near_absolute_spread": 3.2782554626464844e-07,
+      "max_far_relative_spread": 0.0002778671011894188,
+      "absolute_floor": 2.492249763783363e-07,
+      "relative_floor": 9.5367431640625e-07
+    },
+    "swe": {
+      "atol": 3.1116992067840646e-14,
+      "rtol": 9.5367431640625e-07,
+      "max_reference_rms": 3.262853107452807e-08,
+      "max_near_absolute_spread": 0.0,
+      "max_far_relative_spread": 0.0,
+      "absolute_floor": 3.1116992067840646e-14,
+      "relative_floor": 9.5367431640625e-07
+    },
+    "runoff": {
+      "atol": 4.351846849477856e-09,
+      "rtol": 9.5367431640625e-07,
+      "max_reference_rms": 0.0045632421620380925,
+      "max_near_absolute_spread": 9.094947017729282e-13,
+      "max_far_relative_spread": 0.0,
+      "absolute_floor": 4.351846849477856e-09,
+      "relative_floor": 9.5367431640625e-07
+    },
+    "iexcess": {
+      "atol": 4.326586825578786e-09,
+      "rtol": 9.5367431640625e-07,
+      "max_reference_rms": 0.0045367551072181015,
+      "max_near_absolute_spread": 2.3283064365386963e-10,
+      "max_far_relative_spread": 0.0,
+      "absolute_floor": 4.326586825578786e-09,
+      "relative_floor": 9.5367431640625e-07
+    },
+    "satflow": {
+      "atol": 1.5861587598919868e-09,
+      "rtol": 3.8005117934878165e-05,
+      "max_reference_rms": 3.523235736540048e-05,
+      "max_near_absolute_spread": 7.930793799459934e-10,
+      "max_far_relative_spread": 1.9002558967439082e-05,
+      "absolute_floor": 3.360019432582901e-11,
+      "relative_floor": 9.5367431640625e-07
+    },
+    "detention": {
+      "atol": 1.1210387714598537e-44,
+      "rtol": 9.5367431640625e-07,
+      "max_reference_rms": 0.0,
+      "max_near_absolute_spread": 0.0,
+      "max_far_relative_spread": 0.0,
+      "absolute_floor": 1.1210387714598537e-44,
+      "relative_floor": 9.5367431640625e-07
+    },
+    "canopy": {
+      "atol": 5.892245916176733e-12,
+      "rtol": 1.1507612285526875e-06,
+      "max_reference_rms": 6.178467653800934e-06,
+      "max_near_absolute_spread": 2.2737367544323206e-12,
+      "max_far_relative_spread": 5.753806142763438e-07,
+      "absolute_floor": 5.892245916176733e-12,
+      "relative_floor": 9.5367431640625e-07
+    }
+  }
+}
