@@ -197,6 +197,8 @@ def prepare(args):
             apply(args.work, ROOT / "patches/stream_cells.patch")
         if args.fuse_output:
             fuse_output(code)
+        if args.cache_shadows:
+            apply(args.work, ROOT / "patches/cache_shadows.patch")
         for file in (ROOT / "src").iterdir():
             if file.suffix in (".h", ".c"):
                 shutil.copyfile(file, code / file.name)
@@ -222,6 +224,8 @@ if __name__ == "__main__":
     parser.add_argument("--land-loop", action="store_true", help="fuse subsurface loops on active cells")
     parser.add_argument("--stream-cells", action="store_true", help="cache stream pixels for road-free hydrology")
     parser.add_argument("--fuse-output", action="store_true", help="sum canopy and snow in the active vertical loop")
+    parser.add_argument("--cache-shadows", action="store_true",
+                        help="reuse each month's fixed local shade planes across years")
     args = parser.parse_args()
     if args.fuse_output and not args.active_cells:
         parser.error("--fuse-output requires --active-cells")
@@ -229,6 +233,7 @@ if __name__ == "__main__":
         parser.error("--stream-cells requires --active-cells")
     if args.land_loop and not args.active_cells:
         parser.error("--land-loop requires --active-cells")
-    if args.variant == "reference" and (args.indexed_startup or args.active_cells or args.scatter_maps):
+    if args.variant == "reference" and (args.indexed_startup or args.active_cells or args.scatter_maps
+                                        or args.cache_shadows):
         parser.error("MPI options cannot be applied to the reference")
     prepare(args)

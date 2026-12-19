@@ -79,8 +79,8 @@ new file mode 100644
 +    if (raster_cover(rect, n, &stripes) && bytes && bytes <= (size_t)INT_MAX/map->gNX) {
 +      int stride = (int)(bytes * map->gNX);
 +      /* Whole-width strips can be sent directly from the source buffer.
-+         Otherwise pack up to 8 MiB, or one complete row if wider. */
-+      rows = (stripes ? INT_MAX : 8*1024*1024)/stride;
++         Otherwise pack up to 16 MiB, or one complete row if wider. */
++      rows = (stripes ? INT_MAX : 16*1024*1024)/stride;
 +      if (!rows) rows = 1;
 +      if (rows > map->gNY) rows = map->gNY;
 +      if (!stripes) {

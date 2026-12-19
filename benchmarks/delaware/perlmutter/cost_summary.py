@@ -157,7 +157,7 @@ def timings(folder, block):
     return row
 
 
-def hydrology(folder):
+def hydrology(folder, *, start=START, spin=SPIN, steps=STEPS):
     series = {site: [] for site in GAUGES}
     residual, precip, outlet = [], [], []
     previous = None
@@ -167,14 +167,14 @@ def hydrology(folder):
         require(header[:len(v.HEADER)] == v.HEADER and len(header) == len(v.HEADER) + len(GAUGES)
                 and set(header[len(v.HEADER):]) == set(GAUGES.values()), "wrong budget schema")
         for k, record in enumerate(reader):
-            previous, gauge = v.validate_row(record, previous, GAUGES, START + k * v.DT, k + 1)
-            if k >= SPIN:
+            previous, gauge = v.validate_row(record, previous, GAUGES, start + k * v.DT, k + 1)
+            if k >= spin:
                 residual.append(previous["combined_residual"])
                 precip.append(previous["precip"])
                 outlet.append(previous["outlet"])
                 for site, volume in gauge.items():
                     series[site].append(volume)
-    require(len(residual) == STEPS and math.fsum(precip) > 0 and math.fsum(outlet) > 0,
+    require(len(residual) == steps and math.fsum(precip) > 0 and math.fsum(outlet) > 0,
             "incomplete or dry budget")
     return series, dict(residual_m3=math.fsum(residual), precip_m3=math.fsum(precip),
                         outlet_m3=math.fsum(outlet))

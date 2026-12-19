@@ -1,0 +1,137 @@
+--- a/DHSVM/sourcecode/InitNewMonth.c
++++ b/DHSVM/sourcecode/InitNewMonth.c
+@@ -36,4 +36,89 @@
+ #include "varid.h"
+ #include "ParallelDHSVM.h"
++#include <limits.h>
++#include <stdint.h>
++#include <mpi.h>
++
++/* One model and a fixed decomposition per MPI process. Monthly shade files
++   must stay unchanged throughout the run. Keep the decoded local bytes only,
++   in [day step][local row][local column] order, separate from ShadowMap. */
++static struct {
++  unsigned char *month[12];
++  int nx, ny, x0, y0, steps, dt;
++  char path[BUFSIZE + 1], ext[BUFSIZE + 1];
++} shadows;
++
++static void release_shadows(void)
++{
++  for (int i = 0; i < 12; ++i)
++    free(shadows.month[i]);
++}
++
++static void shadow_error(const char *reason)
++{
++  fprintf(stderr, "DHSVM shadow cache: %s\n", reason);
++  MPI_Abort(MPI_COMM_WORLD, 1);
++  abort();
++}
++
++static void load_shadows(TIMESTRUCT *time, OPTIONSTRUCT *options,
++                         MAPSIZE *map, unsigned char ***dest, int domsg)
++{
++  const int month = time->Current.Month, steps = time->NDaySteps;
++  const int nx = map->NX, ny = map->NY;
++  /* The legacy raster reader also uses int plane indices. */
++  if (month < 1 || month > 12 || steps <= 0 || time->Dt <= 0 ||
++      nx <= 0 || ny <= 0 || nx > INT_MAX / ny)
++    shadow_error("invalid month, timestep or grid");
++  const size_t plane = (size_t)nx * ny;
++  if ((size_t)steps > SIZE_MAX / plane)
++    shadow_error("monthly byte count overflow");
++
++  if (!shadows.steps) {
++    if (atexit(release_shadows))
++      shadow_error("could not register cleanup");
++    shadows.nx = nx;
++    shadows.ny = ny;
++    shadows.x0 = map->OffsetX;
++    shadows.y0 = map->OffsetY;
++    shadows.steps = steps;
++    shadows.dt = time->Dt;
++    strcpy(shadows.path, options->ShadingDataPath);
++    strcpy(shadows.ext, options->ShadingDataExt);
++  } else if (nx != shadows.nx || ny != shadows.ny ||
++             map->OffsetX != shadows.x0 || map->OffsetY != shadows.y0 ||
++             steps != shadows.steps || time->Dt != shadows.dt ||
++             strcmp(shadows.path, options->ShadingDataPath) ||
++             strcmp(shadows.ext, options->ShadingDataExt)) {
++    shadow_error("shading configuration changed during the run");
++  }
++
++  unsigned char *data = shadows.month[month - 1];
++  if (!data) {
++    char file[MAXSTRING + 1], var[BUFSIZE + 1];
++    int type;
++    int n = snprintf(file, sizeof(file), "%s.%02d.%s", shadows.path, month, shadows.ext);
++    if (n < 0 || (size_t)n >= sizeof(file))
++      shadow_error("invalid shading filename");
++    if (domsg) printf("reading in new shadow map for month %d \n", month);
++    GetVarName(304, 0, var);
++    GetVarNumberType(304, &type);
++    if (type != NC_BYTE)
++      shadow_error("expected a byte shade map");
++    data = calloc((size_t)steps, plane);
++    if (!data)
++      shadow_error("cannot allocate monthly shade planes");
++    for (int i = 0; i < steps; ++i) {
++      /* Preserve PNNL's integer division and repeated subhourly reads. */
++      int index = steps > 24 ? (int)round(i / (steps / 24)) : i;
++      Read2DMatrix(file, data + (size_t)i * plane, type, map, index, var, index);
++    }
++    shadows.month[month - 1] = data;
++  }
++
++  for (int i = 0; i < steps; ++i)
++    for (int y = 0; y < ny; ++y)
++      memcpy(dest[i][y], data + (size_t)i * plane + (size_t)y * nx, (size_t)nx);
++}
+ 
+  /*****************************************************************************
+@@ -51,5 +136,5 @@
+   char VarName[BUFSIZE + 1];	/* Variable name */
+   int i;
+-  int j, jj;
++  int j;
+   int y, x;
+   int sy, sx;
+@@ -57,5 +142,4 @@
+   int NumberType;
+   float *Array = NULL;
+-  unsigned char *Array1 = NULL;
+   int flag;
+   int domsg;
+@@ -120,29 +204,6 @@
+   }
+ 
+-  if (Options->Shading == TRUE) {
+-    if (domsg) printf("reading in new shadow map for month %d \n", Time->Current.Month);
+-    sprintf(FileName, "%s.%02d.%s", Options->ShadingDataPath,
+-      Time->Current.Month, Options->ShadingDataExt);
+-    GetVarName(304, 0, VarName);
+-    GetVarNumberType(304, &NumberType);
+-    if (!(Array1 = (unsigned char *)calloc(Map->NY * Map->NX, sizeof(unsigned char))))
+-      ReportError((char *)Routine, 1);
+-    for (i = 0; i < Time->NDaySteps; i++) {
+-	  /* if computational time step is finer than hourly, make the shade factor equal within
+-	  the hourly interval */
+-	  if (Time->NDaySteps > 24) {
+-		jj = round(i / (Time->NDaySteps / 24));
+-		Read2DMatrix(FileName, Array1, NumberType, Map, jj, VarName, jj);
+-	  }
+-	  else   
+-      Read2DMatrix(FileName, Array1, NumberType, Map, i, VarName, i);
+-      for (y = 0; y < Map->NY; y++) {
+-        for (x = 0; x < Map->NX; x++) {
+-          ShadowMap[i][y][x] = Array1[y * Map->NX + x];
+-        }
+-      }
+-    }
+-    free(Array1);
+-  }
++  if (Options->Shading == TRUE)
++    load_shadows(Time, Options, Map, ShadowMap, domsg);
+ 
+   if (domsg) printf("changing LAI, albedo and diffuse transmission parameters\n");

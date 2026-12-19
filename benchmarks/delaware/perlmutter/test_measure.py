@@ -19,6 +19,7 @@ class Measure(unittest.TestCase):
         self.run_dir = root / "annual-987654"
         self.run_dir.mkdir()
         self.log = self.run_dir.with_suffix(".log")
+        self.snapshots = self.run_dir / "snapshots.sha256"
         self.report = root / "run.json"
         self.script = root / "run.sbatch"
 
@@ -50,6 +51,8 @@ class Measure(unittest.TestCase):
         (self.run_dir / "run.in").write_bytes(deck.encode())
         hashes = {n: m.sha((deck if n == "run.in" else n).encode()) for n in m.PRODUCTS}
         (self.run_dir / "results.sha256").write_text("".join(f"{h}  {n}\n" for n, h in hashes.items()))
+        names = [f"output/fields-{date}-r{i:06d}.bin" for date in m.render.DATES for i in range(ranks)]
+        self.snapshots.write_bytes("".join(f"{m.sha(n.encode())}  {n}\n" for n in names).encode())
         lo = m.CELLS // ranks
         hi = lo + int(ranks > 1)
         lines = [f"DHSVM_RUN variant={variant} layout={layout} ranks={ranks} repeat=1 mode={mode}",
@@ -57,6 +60,7 @@ class Measure(unittest.TestCase):
                  " libmpi_gnu.so => /opt/cray/pe/mpich/8.1.33/ofi/libmpi_gnu.so", deck.rstrip(),
                  "DHSVM_LAUNCH seconds=1003.750",
                  f"DHSVM_SNAPSHOTS_OK dates=4 ranks={ranks} cells=4116905 files={4*ranks} linked={4*(ranks-1)}",
+                 f"DHSVM_FIELD_RECEIPT {m.file_sha(self.snapshots)}  snapshots.sha256",
                  f"global NumCells = 4116905, local Maximum = {hi}, local Minimum = {lo}",
                  "DHSVM_WEIGHTS " + " ".join(f"{k}={v}" for k, v in m.WEIGHTS.items()),
                  "DHSVM_INIT seconds=10",
@@ -157,6 +161,55 @@ class Measure(unittest.TestCase):
         self.assertEqual(self.extract(require_outputs=True)["bulk_files_verified"], 3)
         path.write_bytes(b"not the original output")
         with self.assertRaisesRegex(ValueError, "digest"):
+            self.extract()
+
+    def test_snapshot_receipt_required_and_legacy(self):
+        self.receipt(ranks=2)
+        current = self.extract()
+        log = self.log.read_text()
+        receipt = m.one(log.splitlines(), "DHSVM_FIELD_RECEIPT")
+        self.log.write_text(log + receipt + "\n")
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            self.extract()
+        self.log.write_text(log.replace(receipt, ""))
+        with self.assertRaisesRegex(ValueError, "DHSVM_FIELD_RECEIPT"):
+            self.extract()
+        self.snapshots.unlink()
+        self.assertEqual(self.extract(), current)
+        with self.assertRaisesRegex(ValueError, "missing snapshots"):
+            self.extract(script=self.script)
+        self.log.write_text(log)
+        with self.assertRaisesRegex(ValueError, "missing snapshots"):
+            self.extract()
+
+    def test_snapshot_inventory(self):
+        self.receipt(ranks=2)
+        original = self.snapshots.read_bytes()
+        self.snapshots.write_bytes(original[:-1])
+        with self.assertRaisesRegex(ValueError, "digest"):
+            self.extract()
+        lines = original.splitlines(keepends=True)
+        log = self.log.read_text()
+        for invalid in (lines[:-1], lines + lines[:1], lines[::-1],
+                        [lines[0].replace(b"r000000", b"r000002"), *lines[1:]],
+                        [lines[0].replace(m.render.DATES[0].encode(), b"2013040100"), *lines[1:]]):
+            self.snapshots.write_bytes(b"".join(invalid))
+            self.log.write_text(log.replace(m.sha(original), m.file_sha(self.snapshots)))
+            with self.assertRaises(ValueError):
+                self.extract()
+
+    def test_snapshot_files_when_staged(self):
+        self.receipt(ranks=2)
+        (self.run_dir / "output").mkdir()
+        for name in m.inventory(self.snapshots.read_text()):
+            path = self.run_dir / name
+            path.write_bytes(name.encode())
+        self.assertEqual(self.extract(script=self.script)["snapshot_files"], 8)
+        path.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "wrong digest"):
+            self.extract()
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "incomplete"):
             self.extract()
 
 

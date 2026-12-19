@@ -3,7 +3,8 @@
 python measure.py annual-ID run.json [--script run.sbatch] [--require-outputs]
 
 Keep annual-ID.log next to the directory. Use the JSON printed by render.py.
-Stage manifest.txt, state.sha256, results.sha256 and run.in. Bulk output files
+Stage manifest.txt, state.sha256, results.sha256, snapshots.sha256 and run.in.
+Stage all field files or leave them on the cluster. Bulk output files
 are checked whenever present. 'seconds' is the annual net rank maximum. Add
 revision and validation results separately before using scaling.py.
 """
@@ -96,6 +97,28 @@ def manifest(folder, lines, year, seed_inventory=None):
     elif year == 2012:
         require(all(recorded[n] == frozen[n] for n in names), "wrong cold start")
     return recorded[binary], recorded[case], recorded[state], frozen["spinup.in"]
+
+
+def snapshots(folder, lines, ranks, script):
+    """Bind the rank-file inventory to the Slurm log, even for compact transfers."""
+    path = folder / "snapshots.sha256"
+    token = "DHSVM_FIELD_RECEIPT"
+    if (not path.exists() and not any(token in line for line in lines)
+            and (script is None or token.encode() not in script.read_bytes())):
+        return  # Development receipts predate the snapshot manifest.
+    require(path.is_file(), "missing snapshots.sha256")
+    raw = path.read_bytes()
+    require(one(lines, token) == f"{token} {sha(raw)}  snapshots.sha256",
+            "snapshot receipt digest or filename mismatch")
+    hashes = inventory(raw.decode("ascii"))
+    expected = [f"output/fields-{date}-r{rank:06d}.bin"
+                for date in sorted(render.DATES) for rank in range(ranks)]
+    require(list(hashes) == expected, "snapshot names or rank order differ from the frozen schedule")
+    staged = {p.relative_to(folder).as_posix() for p in (folder / "output").glob("fields-*")}
+    if staged:
+        require(staged == hashes.keys(), "incomplete or unexpected staged snapshots")
+        for name, digest in hashes.items():
+            require(file_sha(folder / name) == digest, f"wrong digest for {name}")
 
 
 def products(folder, lines, layout, year, original, require_outputs):
@@ -213,6 +236,7 @@ def extract(folder, report, script=None, require_outputs=False, seed_inventory=N
     binary, case, state, original = manifest(folder, lines, year, seed_inventory)
     meta = json.loads(report.read_text(encoding="utf-8-sig"))
     identity = renderer(meta, script, lines, run, binary, case, state)
+    snapshots(folder, lines, run["ranks"], script)
     return dict(variant=run["variant"], layout=run["layout"], ranks=run["ranks"], repeat=run["repeat"],
                 mode=run["mode"], **clocks(lines, continuous), **activity(lines, run["ranks"], continuous),
                 **identity, **products(folder, lines, run["layout"], year, original, require_outputs))

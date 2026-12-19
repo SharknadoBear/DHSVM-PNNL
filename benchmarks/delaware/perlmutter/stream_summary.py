@@ -25,13 +25,13 @@ TOTALS = {"output/" + name: key for name, key in [
     ("Mass.Final.Balance", "final"), ("Stream.Flow", "stream")]}
 
 
-def timing(folder, block, ranks):
+def timing(folder, block, ranks, steps=cost.STEPS):
     require(params(block, "DHSVM_WEIGHTS") == cost.WEIGHTS, "weather signature changed")
     wall = params(block, "DHSVM_WALL")
     row = dict(steps=int(wall["steps"]), init_s=seconds(params(block, "DHSVM_INIT")["seconds"]),
                spin_s=seconds(wall["spin"]), loop_s=seconds(wall["seconds"]),
                excluded_s=seconds(wall["excluded"]), launch_s=seconds(params(block, "DHSVM_LAUNCH")["seconds"]))
-    require(row["steps"] == cost.STEPS and all(0 < row[name] < row["launch_s"]
+    require(row["steps"] == steps and all(0 < row[name] < row["launch_s"]
             for name in ("init_s", "spin_s", "loop_s", "excluded_s")), "invalid pilot clock")
     with (folder / "RankTimings.csv").open(newline="") as stream:
         reader = csv.reader(stream)

@@ -6,7 +6,8 @@
 #include <string.h>
 #include "raster_scatter.h"
 
-enum { MAX_RANKS = 4, BLOCKS = 8, WIDTH = 2049, HEIGHT = 1025 };
+/* Four-byte pixels exceed a single 16 MiB packing block by a few rows. */
+enum { MAX_RANKS = 4, BLOCKS = 8, WIDTH = 4097, HEIGHT = 1025 };
 static int rank, ranks, blocks, iteration, broadcasts, decision[2];
 static int layout[MAX_RANKS][RFIELDS];
 static int lengths[BLOCKS][MAX_RANKS];

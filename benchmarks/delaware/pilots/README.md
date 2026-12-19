@@ -159,9 +159,9 @@ Moving precipitation, evaporation and snow totals into the vertical loop reduced
 
 Within each experiment at a given rank count, all four SHA-256 inventories agreed on the deck, budget, outlets and gauge text for the full 1,712 steps. Both experiments with fusion also checked `Aggregated.Values`, `Mass.Balance`, `Mass.Final.Balance` and `Stream.Flow`. The fusion test binary and the cache-removal control share digest `ddafa31315ed8bdccf034803eac91fa9b3c38db7f0afd978d5a0e31deb5b6546`. The [launch instructions](../perlmutter/README.md) explain the labels and timing reset. These data measure incremental changes to the MPI code on pre-study dates.
 
-## Selected paired build
+## Paired build before the shade trials
 
-The selected [MPI source](https://github.com/SharknadoBear/DHSVM-PNNL/tree/021eca460316af2cc00b50adf3850a4313c4e28b/DHSVM/parallel) uses equal active-cell weights. The [paired build](../perlmutter/check-pair.sbatch.in) applies the switches in the [modification guide](../../../DHSVM/parallel/README.md) to the same pinned PNNL source as the instrumented reference. The test used GNU 14.3.0 with `-O3 -DNDEBUG`, CMake 3.28.3, Global Arrays 5.9.2 and Cray MPICH 8.1.33 on Perlmutter CPUs. SHA-256 fingerprints in the [Chiwawa table](tables/chiwawa.csv) identify the executables used in these checks. The PNNL binary matches the [eight-rank pilot](tables/short.csv).
+The earlier [MPI source](https://github.com/SharknadoBear/DHSVM-PNNL/tree/5e70684531a334faa5b0732b6973daaf259981b2/DHSVM/parallel) uses equal active-cell weights and an 8 MiB raster buffer. The [paired build at that revision](https://github.com/SharknadoBear/DHSVM-PNNL/blob/5e70684531a334faa5b0732b6973daaf259981b2/benchmarks/delaware/perlmutter/check-pair.sbatch.in) enables indexed startup, active columns, map distribution, a combined land loop, stream caching and output fusion. The test used GNU 14.3.0 with `-O3 -DNDEBUG`, CMake 3.28.3, Global Arrays 5.9.2 and Cray MPICH 8.1.33 on Perlmutter CPUs. SHA-256 fingerprints in the [Chiwawa table](tables/chiwawa.csv) identify the executables used in these checks. The PNNL binary matches the [eight-rank pilot](tables/short.csv).
 
 The [Chiwawa fixture](../perlmutter/chiwawa.py) used 55,046 active cells, 13 stations and one terminal reach. The PNNL runs used one and four ranks. The MPI runs used one, four and eight balanced tiles and a four-strip control. All six runs had identical weather signatures and identical full-precision gauge volumes at each of the 56 steps, totaling 24,397,763.32 m³. Absolute combined residuals were below 0.000193% of precipitation. The input fixture sets the outlet marker to zero and uses VARCRESS interpolation.
 
@@ -195,3 +195,22 @@ The [longer geometry test](tables/geometry.csv) used the cached, fused pilot pro
 The slowest launch again occurred first, now on strips. The 984-step tile loop took 0.24% and 5.60% longer than the corresponding strips, or 2.85% longer comparing means. Mean step initialization on tiles remained about 0.27 s higher per rank over July–October. The short-profile 18.8% loop gap narrowed with warm-up. The difference in run order and duration prevents attribution to a single cause.
 
 Across the 1,712 steps including warm-up, tiles reduced off-rank routing payload from 30.139 to 4.179 GB (86.1%) while increasing the message count from 6.737 million to 11.020 million. Average subsurface wait time per rank increased from about 0.79 s to 1.09 s. Against the first strip run, the largest July–October gauge-volume difference was 0.00000351% and the largest synchronous difference was 0.0000547% of peak. These results support retaining the strip control in the annual experiment.
+
+### Raster packing
+
+A single Delaware shade plane contains 9,039,011 bytes. The original 8 MiB packing limit required two collective calls per plane on general tiles. Raising it to 16 MiB permits a single call. Full-width strips already use the decoded input array directly.
+
+In the [512-rank test](tables/block.csv), the 984-step loop went from 13.263 to 12.935 s and from 13.359 to 12.960 s, savings of 2.47% and 2.98%. Step initialization averaged 1.128 s per rank at 8 MiB and 0.845 s at 16 MiB. The deck and seven output hashes matched for all 1,712 steps. Both builds used stream caching and output fusion. The `base` rows use the earlier 8 MiB setting and `fused` rows use 16 MiB. This change followed the four-day profiles and the geometry test above.
+
+### Reusing monthly shade maps
+
+The [repeated-month trial](tables/shadows.csv) advanced the full basin from April 2010 through March 2012. A trial-specific clock reset on April 1, 2011 isolates the last 2,928 steps, including leap day. Each job ran the control, two cached trials and the control again on the same allocation. The 512-rank job used the 8 MiB raster buffer. The 256-rank job used 16 MiB. The cache reduced file reads from 25 to 12 in every pair. Within each job the input deck and seven output files had identical SHA-256 hashes across all four trials.
+
+| Ranks | Control 1 (s) | Cached 1 (s) | Cached 2 (s) | Control 2 (s) | Change in mean loop time |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 256 | 86.488 | 85.009 | 85.825 | 85.465 | −0.65% |
+| 512 | 43.527 | 42.515 | 42.649 | 43.908 | −2.60% |
+
+At 512 ranks the loop improved by 2.32% and 2.87%. At 256 ranks the two orderings disagreed. The first loop improved by 1.71%, the second took 0.42% longer. Mean time in step initialization dropped by 35.4% at 512 and 10.4% at 256. Changes in other phases can exceed these small elapsed savings. These tests use the [lead-in weather](../spinup/README.md) and have no bearing on measured USGS skill.
+
+The [second 512-rank trial](tables/shadows-block16.csv) used the selected 16 MiB buffer. The two control loops took 42.353 and 42.915 s. Caching took 42.884 and 42.826 s, a 1.25% slowdown and a 0.21% saving. Step initialization averaged 14.35% less time with the cache, while the total loop averaged 0.52% more. The same seven output checksums matched. With mixed loop results at both counts using 16 MiB, the annual build leaves `--cache-shadows` off. This also avoids an additional 828 MiB on the one-rank run.

@@ -58,6 +58,17 @@ grep -E '^(Model Start|Model End|Decomposition|Shading |State Date|Number of Mod
 cat > rank.sh <<'SH'
 set -eu
 dir="$PWD"
+while read -r field value; do
+  if [[ "$field" == Cpus_allowed_list: ]]; then
+    first=${value%%[,-]*}
+    siblings=unknown
+    topology=/sys/devices/system/cpu/cpu$first/topology/thread_siblings_list
+    if [[ -r "$topology" ]]; then IFS= read -r siblings < "$topology" || siblings=unknown; fi
+    printf 'DHSVM_BIND rank=%s host=%s cpus=%s siblings=%s node=%s local=%s\n' \
+      "$SLURM_PROCID" "$HOSTNAME" "$value" "$siblings" "$SLURM_NODEID" "$SLURM_LOCALID"
+    break
+  fi
+done < /proc/self/status
 if (( SLURM_PROCID > 0 )); then
   mkdir -p "replicas/$SLURM_PROCID/output"
   cd "replicas/$SLURM_PROCID"
@@ -74,6 +85,8 @@ time srun -N "$SLURM_JOB_NUM_NODES" -n "$ranks" -c2 --cpu-bind=cores --distribut
 date -u
 if [[ -n "$DHSVM_SNAPSHOTS" ]]; then
   python3 "$root/@TOOLS@/collate_snapshots.py" "$dest" --ranks "$ranks" --dates "$DHSVM_SNAPSHOTS"
+  LC_ALL=C sha256sum output/fields-*.bin > snapshots.sha256
+  echo "DHSVM_FIELD_RECEIPT $(sha256sum snapshots.sha256)"
 fi
 grep -E '^(DHSVM_INIT|DHSVM_COMM|DHSVM_WEIGHTS|DHSVM_PHASE|DHSVM_WALL|global NumCells|END OF MODEL RUN)' run.log
 grep -q '^DHSVM_WALL steps=32 ' run.log

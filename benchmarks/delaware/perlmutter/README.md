@@ -33,6 +33,12 @@ The [paired build](check-pair.sbatch.in) needs substitutions for `@VERSION@` (8.
 7. To recheck the stream cache after fusion, keep `@TEST@=fuse`, remove only `--stream-cells` from the preparation command and use the fused, cached binary from step 6 as the control. The labels in [omit.csv](../pilots/tables/omit.csv) retain the launcher's names. Here `base` includes both options and `fused` includes only output fusion. The July clock reset in these build scripts applies exclusively to the development trials. Always rebuild the selected pair using [check-pair.sbatch.in](check-pair.sbatch.in) before annual timing.
 8. With `@TEST@=geometry`, set `@CONTROL@` and `@CONTROL_HASH@` to the fused and cached July-clock build as in step 7. The launcher skips compilation and runs that binary at 512 ranks on strips, balanced tiles, balanced tiles and strips. Use [geometry_summary.py](geometry_summary.py) on the job directory with its sibling log. Retain the manifest, deck, results inventory, rank timings and budget from **every** run. The script compares the July–October gauges with the first strip run and verifies that the deck differs only in decomposition.
 
+Steps 3–8 originally used the 8 MiB raster buffer from commit `021eca4`. For the [buffer comparison](../pilots/tables/block.csv), repeat step 6 using the cached, fused 8 MiB executable as control and 16 MiB packing in the test. The implementation now packs up to 16 MiB. The control must also use fusion.
+
+Use [shadows.sbatch.in](shadows.sbatch.in) for the separate repeated-month experiment. Supply `@SEED@` as the directory holding `seedmet/` and `seed01.sha256` from the [weather lead-in](../weather/README.md), and `@SOURCE_HASH@` as the digest of the `@MPI@.tgz` overlay. Supply the rank count, node count, case directory, MPI version, GA library directory, tools directory and wall limit as for the other tests. The two builds differ only in `--cache-shadows`. The first 512-rank trial used the 8 MiB limit for both builds. The 256-rank trial and second 512-rank trial used 16 MiB. Compare each cached run to its control at the same count and packing limit.
+
+The launcher repeats April 2010 through March 2012 four times. Both clocks start a fresh interval on April 1, 2011. The second year contains a leap day and 2,928 steps. Run [shadows_summary.py](shadows_summary.py) with the resulting job directories as arguments. Retain each sibling log, manifests, hash files, rank timings, decks and the first control budget. Keep these binaries separate from the study-year executables.
+
 ## Case identity and timings
 
 Use the same physical `gridmet` directory for every run. Its directory iteration order influences interpolation ties. Preserve the ordered catalog and cell-weight signatures from the pilot. A copied directory may have another ordering even if all SHA-256 digests match. Reject a layout if the catalog, weights, active-cell count or observation periods differ. Verify that all 885 files can be opened on every rank.
@@ -63,6 +69,8 @@ python measure.py annual-123 run.json --script run.sbatch --require-outputs > ti
 ```
 
 [measure.py](measure.py) verifies executable, deck, state and meteorological signatures and checks the timing records. A timing row still needs numerical, conservation and field results before the matching scaling entry can be marked valid.
+
+Retain `run.log` with the per-rank `DHSVM_BIND` records. They give the host, CPU affinity, hardware siblings of the first CPU and Slurm node and local indices. Verify that ranks on a node use distinct physical cores. Save `sacct` records with start and end times and node lists privately. After launch the job hashes each snapshot and records the digest of `snapshots.sha256` in the Slurm log. Keep this inventory with `results.sha256`. Run `sha256sum --check snapshots.sha256` inside each annual directory before calibration, comparison and archiving.
 
 The wall limit here is an example. Use [forecast.py](forecast.py) with a table of short runs under the same build and allocation conditions. Each column name is listed in the module header. Provide the measured excluded seconds so launcher and teardown costs are charged only once.
 
