@@ -214,3 +214,19 @@ The [repeated-month trial](tables/shadows.csv) advanced the full basin from Apri
 At 512 ranks the loop improved by 2.32% and 2.87%. At 256 ranks the two orderings disagreed. The first loop improved by 1.71%, the second took 0.42% longer. Mean time in step initialization dropped by 35.4% at 512 and 10.4% at 256. Changes in other phases can exceed these small elapsed savings. These tests use the [lead-in weather](../spinup/README.md) and have no bearing on measured USGS skill.
 
 The [second 512-rank trial](tables/shadows-block16.csv) used the selected 16 MiB buffer. The two control loops took 42.353 and 42.915 s. Caching took 42.884 and 42.826 s, a 1.25% slowdown and a 0.21% saving. Step initialization averaged 14.35% less time with the cache, while the total loop averaged 0.52% more. The same seven output checksums matched. With mixed loop results at both counts using 16 MiB, the annual build leaves `--cache-shadows` off. This also avoids an additional 828 MiB on the one-rank run.
+
+## Build for the annual comparison
+
+The [frozen solver source](https://github.com/SharknadoBear/DHSVM-PNNL/tree/d0ad1cebb50a0a1abae5fcbb796f4783b34c6d82/DHSVM/parallel) uses the [paired build options](../perlmutter/check-pair.sbatch.in), a 16 MiB raster buffer, equal active-cell weights and no shade cache. Benchmark scripts leave the April 2013 timing boundary in place. [Executable digests and Chiwawa results](tables/release-chiwawa.csv) cover all six 56-step fixtures. Their gauge volumes matched exactly, and the paired PNNL executable retained its previous SHA-256. All 16 transport checks passed.
+
+| Physical cores | PNNL STRIPED loop (s) | MPI BALANCED loop (s) | MPI STRIPED loop (s) |
+| ---: | ---: | ---: | ---: |
+| 128 | 12.979 | 2.095 | 2.070 |
+| 256 | 8.105 | 1.049 | 1.012 |
+| 512 | 5.649 | 0.700 | 0.527 |
+
+The [April 1–4, 2012 checks](tables/release.csv) verified all 2,688 pre-launch CPU assignments and [rank rectangles](../layouts/ownership.py) across the nine runs. The largest absolute combined water residual was 0.0000781% of precipitation. Relative to PNNL at the same rank count, maximum gauge-volume error was 0.0000106% and the largest synchronous deviation was 0.0000488% of peak.
+
+Each loop time is a single cold-start measurement. Both MPI layouts ran much faster than PNNL. The MPI strip control was faster than balanced tiles at all three counts. Annual comparisons need the extended initialization, full study-year observations, three repeats and independent PNNL field calibration.
+
+The [field checks](tables/release-fields.csv) passed all 370,521,450 cell comparisons against the original four-day PNNL reference with the [pilot limits](tables/selected-limits.json). The [snapshot hashes](tables/release-comparison.json) for each of the six MPI runs are identical to their [earlier counterparts](tables/selected-comparison.json) with the 8 MiB build. All three PNNL hashes changed between the two sets of runs with the same executable. This illustrates the value of measuring reference variability separately. The largest absolute shallow soil moisture difference from the original reference was 0.00354 m³/m³ in the 256-core PNNL run.

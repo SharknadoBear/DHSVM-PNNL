@@ -36,6 +36,15 @@ These are workload estimates. For example, at 512 ranks the largest BALANCED rec
 
 ## How the predictions were checked
 
+[ownership.py](ownership.py) checks the startup records from actual runs. Use the frozen mask and the complete `run.log` for each run. Order the arguments as desired. The command checks every rank's cell count, extent, offset and origin, as well as the global count and load range. For BALANCED on multiple ranks it also checks the partitioner's rectangles. On one rank both methods cover the whole grid, so verify the launch metadata separately.
+
+```bash
+python ownership.py "$case/input/mask.bin" \
+  --run STRIPED 128 "$reference/run.log" \
+  --run BALANCED 128 "$balanced/run.log" \
+  --run STRIPED 128 "$control/run.log"
+```
+
 [PNNL](https://github.com/pnnl/DHSVM-PNNL/blob/29da29452ab516bb10eb72a5b7bc7a845c4bcd08/DHSVM/sourcecode/ParallelDHSVM.c#L257-L463) takes the inclusive float32 cumulative count on each axis, multiplies by a float32 reciprocal, then takes the first index strictly above each fraction and subtracts one. A cut is the zero-based start of the next block. STRIPED splits only the longer axis. MASKED keeps the initial process grid chosen by [GA 5.9.2](https://github.com/GlobalArrays/ga/blob/be84c79b45ccc266bf2aa08b05bce701252fd42e/global/src/base.c#L2567-L2619). With `OLD_DISTRIBUTION=1`, unit chunks and powers of two, [ddb_h2](https://github.com/GlobalArrays/ga/blob/be84c79b45ccc266bf2aa08b05bce701252fd42e/global/src/decomp.c#L666-L698) doubles the axis with the smaller fractional remainder, alternating the tie preference from X. `--enumerate` shows other factor pairs as ALTERNATE for sensitivity analysis. These are hypothetical grids.
 
 Append `--check-chiwawa path/to/Chiwawa/input/mask.bin path/to/STRIPED-4/run.log` to verify the split indices, rank offsets, extents and counts against a four-rank Chiwawa run. The smoke log gives row starts 0, 128, 230, 315 and counts 13,494, 13,800, 13,763, 13,989. The regular GA backing arrays in separate Chiwawa BALANCED startup logs have grids 4 × 1 at four ranks and 4 × 2 at eight. Verify actual startup logs again if the GA version or build options change.

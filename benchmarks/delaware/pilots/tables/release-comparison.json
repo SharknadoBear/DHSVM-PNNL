@@ -1,0 +1,58 @@
+{
+  "shape": [
+    4681,
+    1931
+  ],
+  "mask_sha256": "4819050d45521e32e8ca303624394ad4b8722c8a2975c3269030ce90a472a00e",
+  "active_cells": 4116905,
+  "timestamps": [
+    "2012040421"
+  ],
+  "reference_sha256": {
+    "2012040421": "edf0cd54effe2a3b884a78b8fd56123522aaa078e4f57b70ca729e017f8420e5"
+  },
+  "rank_counts": {
+    "reference": 128,
+    "p128": 128,
+    "b128": 128,
+    "s128": 128,
+    "p256": 256,
+    "b256": 256,
+    "s256": 256,
+    "p512": 512,
+    "b512": 512,
+    "s512": 512
+  },
+  "passed": true,
+  "failed_field_samples": 0,
+  "candidate_sha256": {
+    "p128": {
+      "2012040421": "be32b68c576b8909d7b5595294c694b172b91f9394159490b0da8725fe2bd19b"
+    },
+    "b128": {
+      "2012040421": "a1b3fab1cfd5cbeb74dd31446422d7440d61bd1dbd190d5f6881e3bc3818ebcd"
+    },
+    "s128": {
+      "2012040421": "46d60e6b93ead1121a32dd9d4f2ff495def5733b0f5a713e28a33fea9b5c638b"
+    },
+    "p256": {
+      "2012040421": "9cf6c0db6ae3f8dca503c42001bad708cc62178a530110a37ae6d577a338be36"
+    },
+    "b256": {
+      "2012040421": "8ca6aa777c08d52bd9c29bffdf2aadfc3864f8e620e4b1023bb998119b5d2524"
+    },
+    "s256": {
+      "2012040421": "ad0231160c2801c74ca1c0a277e590d252fa2d321d8f14bd94023d64d62459e9"
+    },
+    "p512": {
+      "2012040421": "98f959b2f618532410236f8956e5f4ce14987c029d84140dfaa87cbcc090343b"
+    },
+    "b512": {
+      "2012040421": "db6dcf246a0d8f600966ab9a3409dc2e82ffa74f3a5083112f06b6cd5c123d4e"
+    },
+    "s512": {
+      "2012040421": "9c588636f4a4dfca0ed52d0aabc6ed1864ac24e2ba865bb7e6cce55455249de3"
+    }
+  },
+  "limits_sha256": "721bd2a275d2839b2aa3e7397f2cc4f6eb2b449ba77bd3c1a54acda5dad6619e"
+}
