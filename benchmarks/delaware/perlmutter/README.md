@@ -22,6 +22,8 @@ The [paired build](check-pair.sbatch.in) needs substitutions for `@VERSION@` (8.
 
 **MPI compatibility.** On the tested GNU 14 CPU stack, Cray MPICH 9.1.0 and 9.0.1 failed in `MPI_Rput` in the first strided mask transfer on two nodes. The reference and tiled builds shared the failure. The selected environment uses Cray MPICH 8.1.33, disables optimized CXI memory regions and provider key caching, and enables MR match events. Without these settings, the 8.1.33 test reported an OFI registration conflict. The scripts unload Darshan at build and run time to avoid multiple MPI libraries. They pin the active MPI library directory and check dynamic linkage. Use the same environment for the reference, candidate and controls. Recheck these settings on other systems.
 
+**Long runs with few ranks.** See [the Global Arrays group lifetime check](group-lifetime.md) before a continuous PNNL run at one or two ranks. The short pilots did not reach the MPI group reference limit. The high-core measurements use the original runtime.
+
 ## Screen and test
 
 1. Run [check-transport.sbatch.in](check-transport.sbatch.in) with the paired build directory, case root, MPI version and extracted `parallel/tests/transport.c` path in `@BUILD@`, `@CASE@`, `@VERSION@` and `@DRIVER@`. This substitutes a test driver for the model's main program. Check all 16 transfer cases and the actual GA process grids on one, two and four nodes.

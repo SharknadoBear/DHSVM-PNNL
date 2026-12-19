@@ -53,6 +53,38 @@ class Launch(unittest.TestCase):
                                "reference", "STRIPED", 128, 0, "00:30:00")
         self.assertIn("mode=wet", t)
 
+    def test_group_shim_scope_and_identity(self):
+        shim = dict(group_shim_path="tools/group.so", group_shim_sha256="c"*64)
+        for p in (1, 2):
+            args = ("reference", "STRIPED", p, 1, "01:00:00")
+            old, baseline = render.make_job(CONFIG, *args)
+            script, report = render.make_job(CONFIG | shim, *args)
+            self.assertNotIn("group_shim_sha256", baseline)
+            self.assertNotIn("group_shim_path", baseline)
+            self.assertNotIn("LD_PRELOAD", old)
+            self.assertEqual(report["group_shim_sha256"], shim["group_shim_sha256"])
+            self.assertEqual(report["group_shim_path"], shim["group_shim_path"])
+            self.assertNotEqual(report["script_sha256"], baseline["script_sha256"])
+            for key in ("binary_sha256", "input_hash"):
+                self.assertEqual(report[key], baseline[key])
+            self.assertIn('group_shim="$root/tools/group.so"', script)
+            self.assertIn('echo "' + "c"*64 + '  $group_shim" | sha256sum --quiet -c -', script)
+            self.assertIn('echo "DHSVM_GROUP_SHIM sha256=' + "c"*64 + '"', script)
+            self.assertIn('bash rank.sh "$bin" "$group_shim"', script)
+            self.assertEqual(script.count("LD_PRELOAD"), 1)
+            self.assertIn('exec env LD_PRELOAD="$2" "$1" "$dir/run.in"', script)
+        for variant, layout, p, repeat, mode in (
+                ("mpi", "BALANCED", 2, 1, "continuous"), ("mpi", "STRIPED", 128, 1, "continuous"),
+                ("reference", "STRIPED", 4, 1, "continuous"), ("reference", "STRIPED", 2, 1, "year"),
+                ("reference", "STRIPED", 1, 0, "continuous")):
+            with self.assertRaisesRegex(ValueError, "group shim"):
+                render.make_job(CONFIG | shim | dict(mode=mode), variant, layout, p, repeat, "01:00:00")
+        for invalid in (dict(group_shim_path="g.so"), dict(group_shim_sha256="a"*64),
+                        shim | dict(group_shim_path="../g.so"), shim | dict(group_shim_path="/g.so"),
+                        shim | dict(group_shim_sha256="bad")):
+            with self.assertRaises(ValueError):
+                render.make_job(CONFIG | invalid, *args)
+
 
 class Ledger(unittest.TestCase):
     def setUp(self):

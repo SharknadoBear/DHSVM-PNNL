@@ -24,6 +24,7 @@ def fixture(timing, validation, cal, comparison):
     rows = {}
     for name, (variant, layout, p, repeat) in q.RUNS.items():
         rows[name] = dict(variant=variant, layout=layout, ranks=p, repeat=repeat, mode="continuous",
+                          group_shim_sha256="",
                           script_verified=1, bulk_files_verified=3, nodes=(p+127)//128, snapshot_files=4*p,
                           active_cells=q.v.CELLS, budget_rows=5840, steps=2920, seconds=100/p,
                           case_sha256=q.m.sha(q.CASE), state_sha256=sha("state"), input_hash=sha("case"),
@@ -110,6 +111,25 @@ class Verified(unittest.TestCase):
                 self.reject(path, "\n".join([head, ",".join(fields), *tail]))
         for path in (timing, compare / "fields.csv"):
             self.reject(path, "\n".join(path.read_text().splitlines()[:-1]))
+
+    def test_group_shim_repeat_policy(self):
+        path = self.paths[0].with_name("shimmed.csv")
+        rows = q.timings(self.paths[0])
+        digest = sha("group")
+
+        def check(changes):
+            q.v.write_table(path, [row | dict(group_shim_sha256=changes.get(name, ""))
+                                   for name, row in rows.items()])
+            return q.timings(path)
+
+        one = dict.fromkeys(("reference", "p1r2", "p1r3"), digest)
+        two = dict.fromkeys(("p2r1", "p2r2", "p2r3"), digest)
+        for valid in (one, two, one | two):
+            self.assertEqual(len(check(valid)), 69)
+        for invalid in ({"p2r1": digest}, two | {"b2r2": digest}, two | {"p4r1": digest},
+                        two | {"p2r3": "invalid"}, one | dict.fromkeys(two, sha("different"))):
+            with self.assertRaisesRegex(ValueError, "group shim"):
+                check(invalid)
 
     def test_provenance(self):
         _, validation, cal, compare = self.paths

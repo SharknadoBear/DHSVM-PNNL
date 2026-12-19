@@ -58,6 +58,15 @@ def timings(path):
     for name, r in rows.items():
         variant, layout, p, _ = RUNS[name]
         mode = r["mode"]
+        require("group_shim_sha256" in r, f"{name}: missing group shim column")
+        shim = r["group_shim_sha256"]
+        if shim:
+            require((variant, layout) == s.BASE and p in (1, 2) and mode == "continuous"
+                    and digest(shim) and shared.setdefault("group_shim", shim) == shim,
+                    f"{name}: unsupported or inconsistent group shim")
+        if (variant, layout) == s.BASE and p in (1, 2):
+            require(shared.setdefault(("group_shim", p), shim) == shim,
+                    f"{name}: mixed group shim use across repeats")
         require(mode in m.render.EXPERIMENT and r["script_verified"] == "1"
                 and r["bulk_files_verified"] == "3" and int(r["nodes"]) == (p + 127) // 128
                 and int(r["snapshot_files"]) == len(DATES) * p and int(r["active_cells"]) == v.CELLS

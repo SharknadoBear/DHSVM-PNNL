@@ -1,0 +1,55 @@
+#!/bin/bash
+#SBATCH --constraint=cpu
+#SBATCH --qos=debug
+#SBATCH --nodes=1
+#SBATCH --time=00:09:00
+#SBATCH --job-name=del-group
+#SBATCH --output=group-%j.log
+set -eo pipefail
+module swap gpu cpu
+module unload darshan
+module swap cray-mpich cray-mpich/8.1.33
+export LD_LIBRARY_PATH="$CRAY_MPICH_DIR/lib:$LD_LIBRARY_PATH"
+export FI_CXI_OPTIMIZED_MRS=0 FI_CXI_PROV_KEY_CACHE=0 FI_CXI_MR_MATCH_EVENTS=1
+ulimit -s unlimited
+export OMP_NUM_THREADS=1 LC_ALL=C
+root="$PWD"
+bin="$root/@BUILD@/reference/model/DHSVM/sourcecode/DHSVM"
+work="$root/group-$SLURM_JOB_ID"
+mkdir "$work"
+echo "f7ff7a56c64bac35cfd76ddad4598df319b2097a4cf8940843b4becbad471694  $bin"|sha256sum -c -
+echo "53143a096243d39a66eda399faa8486220e759da344d8d3aaad28fcb75eeb4ac  group_lifetime.c"|sha256sum -c -
+cp group_lifetime.c "$work/"
+cd "$work"
+readelf -h "$bin" |grep 'Type:.*EXEC'
+objdump -d --disassemble=get_local_rank_from_win "$bin" > calls.txt
+cat calls.txt
+grep -A1 'call.*<MPI_Win_get_group@plt>' calls.txt|grep '^ *464e19:'
+grep -A1 'call.*<MPI_Group_translate_ranks@plt>' calls.txt|grep '^ *464e40:'
+test "$(objdump -d "$bin" |grep -c 'call.*<MPI_Win_get_group@plt>')" = 1
+gcc --version
+gcc -std=c11 -I"$CRAY_MPICH_DIR/include" -O2 -fPIC -shared -DGROUP_GET_RETURN=0x464e19 -DGROUP_TRANSLATE_RETURN=0x464e40 group_lifetime.c -o group_lifetime.so
+sha256sum group_lifetime.*
+export DHSVM_SNAPSHOTS=1970100100,1970100721
+for ranks in 1 2;do
+  for kind in normal repaired;do
+    dir="$work/$kind-$ranks"
+    mkdir -p "$dir/TestCase/Chiwawa/output" "$dir/run/job"
+    tar -C "$dir" -xzf "$root/chiwawa-fixed.tgz"
+    cd "$dir/run/job"
+    deck=../../TestCase/Chiwawa/INPUT.Chiwawa.Baseline
+    sed -i "/^\[TERRAIN\]/a Decomposition = STRIPED" "$deck"
+    sed -i -E 's/^Interpolation[[:space:]]*=.*/Interpolation = VARCRESS/' "$deck"
+    echo "TEST $ranks $kind"
+    launch=()
+    if [ "$kind" = repaired ];then launch=(env LD_PRELOAD="$work/group_lifetime.so");fi
+    srun -N1 -n "$ranks" -c 2 --cpu-bind=cores --kill-on-bad-exit=1 "${launch[@]}" "$bin" "$deck" >run.log 2>&1 || { tail -45 run.log;exit 1; }
+    grep -E '^DHSVM_GROUP|^DHSVM_WALL|END OF MODEL RUN' run.log
+    if [ "$kind" = repaired ];then test "$(grep -c '^DHSVM_GROUP_LIFETIME ' run.log)" = "$ranks";fi
+    cd ../../TestCase/Chiwawa/output
+    sha256sum Budget.csv Outlets.csv Streamflow.Only fields-*.bin > "$work/$kind-$ranks.sha256"
+    cat "$work/$kind-$ranks.sha256"
+  done
+  diff -u "$work/normal-$ranks.sha256" "$work/repaired-$ranks.sha256"
+done
+echo 'PASSED GROUP CHECKS'

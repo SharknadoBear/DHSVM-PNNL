@@ -35,6 +35,22 @@ def wallminutes(value):
     return minutes
 
 
+def group_shim(script, path, digest):
+    """Change only opted-in launches. Keep the preload local to each model process."""
+    edits = (
+        ('cd "$casepath"', f'group_shim="$root/{path}"\n'
+         f'echo "{digest}  $group_shim" | sha256sum --quiet -c -\n'
+         f'echo "DHSVM_GROUP_SHIM sha256={digest}"\ncd "$casepath"'),
+        ('bash rank.sh "$bin"', 'bash rank.sh "$bin" "$group_shim"'),
+        ('exec "$1" "$dir/run.in"', 'exec env LD_PRELOAD="$2" "$1" "$dir/run.in"'),
+    )
+    for before, after in edits:
+        if script.count(before) != 1:
+            raise ValueError(f"expected one annual launch fragment {before}")
+        script = script.replace(before, after)
+    return script
+
+
 def make_job(config, variant, layout, ranks, repeat, limit):
     minutes = wallminutes(limit)
     mode = config["mode"]
@@ -80,6 +96,15 @@ def make_job(config, variant, layout, ranks, repeat, limit):
         script = script.replace(f"@{k}@", str(v))
     if re.search("@[A-Z_]+@", script):
         raise ValueError("unfilled template")
+    runtime = {}
+    if "group_shim_path" in config or "group_shim_sha256" in config:
+        if (variant != "reference" or layout != "STRIPED" or ranks not in (1, 2)
+                or mode != "continuous" or repeat not in (1, 2, 3)):
+            raise ValueError("group shim requires a formal continuous PNNL strip run at one or two ranks")
+        path = relative(config.get("group_shim_path"))
+        runtime["group_shim_path"] = path
+        runtime["group_shim_sha256"] = checked(config.get("group_shim_sha256"), digest)
+        script = group_shim(script, path, runtime["group_shim_sha256"])
     # Same identity across layouts. The actual generated deck differs ONLY by decomposition.
     common = {k: params[k] for k in ("SHA", "STATE_HASH", "MODE", "CATALOG", "WXOR",
                                      "WSUM", "SNAPSHOTS", "VERSION")}
@@ -87,7 +112,8 @@ def make_job(config, variant, layout, ranks, repeat, limit):
     meta = {"variant": variant, "layout": layout, "ranks": ranks, "repeat": repeat,
             "mode": mode, "nodes": nodes, "requested_node_seconds": nodes*minutes*60,
             "input_hash": hashlib.sha256(encoded).hexdigest(),
-            "binary_sha256": build["hash"], "script_sha256": hashlib.sha256(script.encode()).hexdigest()}
+            "binary_sha256": build["hash"], "script_sha256": hashlib.sha256(script.encode()).hexdigest(),
+            **runtime}
     return script, meta
 
 

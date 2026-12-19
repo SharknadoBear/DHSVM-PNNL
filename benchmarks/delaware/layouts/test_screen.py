@@ -3,9 +3,22 @@ import unittest
 import numpy as np
 
 from screen import balanced, check_transport, find_splits, ga_shape, grid, integral, screen
+from group_pressure import counts
 
 
 class TestScreen(unittest.TestCase):
+    def test_impervious_drain_pressure(self):
+        mask = np.ones((8, 3), dtype=bool)
+        veg = np.tile([1, 2, 6], (8, 1))
+        veg[0] = [3, 4, 5]
+        # Eight uniform rows give a PNNL split before row 3 (zero-based).
+        channels = np.array([[1, 0], [1, 7]])
+        np.testing.assert_array_equal(counts(mask, veg, channels, 2), [4, 4])
+        mask[0, 2] = False
+        np.testing.assert_array_equal(counts(mask, veg, channels, 1), [7])
+        with self.assertRaises(ValueError):
+            counts(mask, veg, np.array([[0, -1]]), 1)
+
     def test_transport_checks_rank_bounds_and_counts(self):
         mask = np.ones((8, 8), dtype=bool)
         log = "\n".join(f"SCREEN_TILE mode={mode} ranks=2 rank={r} "

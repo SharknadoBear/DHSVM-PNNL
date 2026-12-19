@@ -23,7 +23,7 @@ class Measure(unittest.TestCase):
         self.report = root / "run.json"
         self.script = root / "run.sbatch"
 
-    def receipt(self, variant="reference", mode="continuous", ranks=512):
+    def receipt(self, variant="reference", mode="continuous", ranks=512, shim=False):
         layout = "STRIPED" if variant == "reference" else "BALANCED"
         year = 2012 if mode == "continuous" else 2013
         state = "".join(f"{str(i)*64}  state/{name}.State.04.01.{year}.00.00.00"
@@ -39,6 +39,8 @@ class Measure(unittest.TestCase):
                       version="8.1.33", catalog=m.WEIGHTS["catalog"], wxor=m.WEIGHTS["weights_xor"],
                       wsum=m.WEIGHTS["weights_sum"], snapshots=",".join(m.render.DATES))
         config[variant] = dict(path="private/build", hash="a"*64)
+        if shim:
+            config.update(group_shim_path="private/group.so", group_shim_sha256="b"*64)
         script, report = m.render.make_job(config, variant, layout, ranks, 1, "01:00:00")
         self.script.write_bytes(script.encode())
         self.report.write_text(json.dumps(report | dict(account="secret")))
@@ -66,6 +68,11 @@ class Measure(unittest.TestCase):
                  "DHSVM_INIT seconds=10",
                  f"DHSVM_WALL steps=2920 spin={400 if year==2012 else 0} seconds=420 excluded=10"]
         lines += [f"DHSVM_PHASE {key} min=10 mean=20 max=30" for key in m.PHASES]
+        if shim:
+            lines.append("DHSVM_GROUP_SHIM sha256=" + "b"*64)
+            (self.run_dir / "run.log").write_text("".join(
+                f"DHSVM_GROUP_LIFETIME rank={rank} acquired=123 released=123\n"
+                for rank in reversed(range(ranks))))
         lines += ["END OF MODEL RUN", f"BUDGET {5840 if year==2012 else 2920} -42 8e10 4e10", "RUN COMPLETE"]
         self.log.write_text("\n".join(lines) + "\n")
 
@@ -78,6 +85,7 @@ class Measure(unittest.TestCase):
         self.assertEqual((row["seconds"], row["vertical_mean_s"], row["steps"]), (420, 20, 2920))
         self.assertEqual((row["bulk_files_verified"], row["script_verified"]), (0, 1))
         self.assertEqual(row["budget_rows"], 5840)
+        self.assertEqual(row["group_shim_sha256"], "")
         self.assertNotIn("valid", row)
         for text in ("secret", "private", "987654", "account"):
             self.assertNotIn(text, str(row))
@@ -87,6 +95,46 @@ class Measure(unittest.TestCase):
         row = self.extract()
         self.assertEqual((row["local_min"], row["local_max"], row["snapshot_files"]), (m.CELLS, m.CELLS, 4))
         self.assertEqual((row["spin_s"], row["budget_rows"], row["script_verified"]), (0, 2920, 0))
+
+    def test_group_shim_integrity(self):
+        for p in (1, 2):
+            self.receipt(ranks=p, shim=True)
+            row = self.extract(script=self.script)
+            self.assertEqual(row["group_shim_sha256"], "b"*64)
+            self.assertNotIn("group_shim_path", row)
+            self.assertNotIn("private", str(row))
+        with self.assertRaisesRegex(ValueError, "submitted script"):
+            self.extract()
+        meta = json.loads(self.report.read_text())
+        for key, value in (("group_shim_path", "other.so"), ("group_shim_sha256", "a"*64)):
+            self.report.write_text(json.dumps(meta | {key: value}))
+            with self.assertRaises(ValueError):
+                self.extract(script=self.script)
+        self.report.write_text(json.dumps(meta))
+        log = self.log.read_text()
+        receipt = m.one(log.splitlines(), "DHSVM_GROUP_SHIM")
+        for bad in ("", receipt + "\n" + receipt, receipt.replace("b"*64, "d"*64)):
+            self.log.write_text(log.replace(receipt, bad))
+            with self.assertRaisesRegex(ValueError, "group shim digest"):
+                self.extract(script=self.script)
+
+    def test_group_shim_active_on_each_rank(self):
+        self.receipt(ranks=2, shim=True)
+        raw = self.run_dir / "run.log"
+        original = raw.read_text()
+        for bad in ("", original*2, original.replace("rank=1", "rank=0"),
+                    original.replace("rank=1", "rank=2"), original.replace("123", "0"),
+                    original.replace("released=123", "released=122"), original + "DHSVM_GROUP_LIFETIME\n"):
+            raw.write_text(bad)
+            with self.assertRaisesRegex(ValueError, "group lifetime"):
+                self.extract(script=self.script)
+        raw.unlink()
+        with self.assertRaisesRegex(ValueError, "requires run.log"):
+            self.extract(script=self.script)
+        self.receipt(ranks=2)
+        raw.write_text(original)
+        with self.assertRaisesRegex(ValueError, "unexpected group lifetime"):
+            self.extract(script=self.script)
 
     def test_incomplete_or_altered_log(self):
         self.receipt()

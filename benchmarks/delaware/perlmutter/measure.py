@@ -5,7 +5,8 @@ python measure.py annual-ID run.json [--script run.sbatch] [--require-outputs]
 Keep annual-ID.log next to the directory. Use the JSON printed by render.py.
 Stage manifest.txt, state.sha256, results.sha256, snapshots.sha256 and run.in.
 Stage all field files or leave them on the cluster. Bulk output files
-are checked whenever present. 'seconds' is the annual net rank maximum. Add
+are checked whenever present. Group-shim runs also need --script and run.log.
+'seconds' is the annual net rank maximum. Add
 revision and validation results separately before using scaling.py.
 """
 import argparse
@@ -160,6 +161,10 @@ def renderer(report, script, lines, run, binary, case, state):
                   wsum=WEIGHTS["weights_sum"], case="case", state="state", tools="tools")
     build = "build"
     require(re.fullmatch("[0-9a-f]{64}", report["script_sha256"]), "invalid script digest")
+    require(("group_shim_sha256" in report) == ("group_shim_path" in report),
+            "incomplete group shim metadata")
+    if "group_shim_sha256" in report:
+        require(script is not None, "a group shim requires the submitted script")
     if script is not None:
         raw = script.read_bytes()
         require(sha(raw) == report["script_sha256"], "script digest mismatch")
@@ -168,6 +173,9 @@ def renderer(report, script, lines, run, binary, case, state):
             config[key], = re.findall(rf'^{var}="\$root/([^"]+)"$', text, re.M)
         build, = re.findall(r'^bin="\$root/([^"]+)/model/DHSVM/sourcecode/DHSVM"$', text, re.M)
         config["tools"], = re.findall(r'python3 "\$root/([^"]+)/collate_snapshots.py"', text)
+        if "group_shim_sha256" in report:
+            config["group_shim_path"], = re.findall(r'^group_shim="\$root/([^"]+)"$', text, re.M)
+            config["group_shim_sha256"] = report["group_shim_sha256"]
     config[run["variant"]] = dict(path=build, hash=binary)
     _, expected = render.make_job(config, run["variant"], run["layout"], run["ranks"],
                                   run["repeat"], f"{hours:02}:{minutes:02}:00")
@@ -176,7 +184,29 @@ def renderer(report, script, lines, run, binary, case, state):
             require(type(report[key]) is type(value) and report[key] == value, f"report differs at {key}")
     return dict(nodes=nodes, input_hash=expected["input_hash"], binary_sha256=binary,
                 case_sha256=case, state_sha256=state, script_sha256=report["script_sha256"],
+                group_shim_sha256=expected.get("group_shim_sha256", ""),
                 script_verified=int(script is not None))
+
+
+def group_lifetime(folder, lines, ranks, digest):
+    """The loader can ignore a preload. Require active PMPI confirmation on each rank."""
+    receipts = [s for s in lines if "DHSVM_GROUP_SHIM" in s]
+    require(receipts == ([f"DHSVM_GROUP_SHIM sha256={digest}"] if digest else []),
+            "unexpected or missing group shim digest")
+    path = folder / "run.log"
+    if not digest and not path.exists():
+        return
+    require(path.is_file(), "group lifetime confirmation requires run.log")
+    pending = set(range(ranks)) if digest else set()
+    with path.open(errors="replace") as raw:
+        for line in raw:
+            if "DHSVM_GROUP_LIFETIME" not in line:
+                continue
+            match = re.fullmatch(r"DHSVM_GROUP_LIFETIME rank=([01]) acquired=([1-9][0-9]*) released=\2",
+                                 line.rstrip("\r\n"))
+            require(match and int(match[1]) in pending, "invalid or unexpected group lifetime receipt")
+            pending.remove(int(match[1]))
+    require(not pending, "missing group lifetime confirmation")
 
 
 def activity(lines, ranks, continuous):
@@ -236,6 +266,7 @@ def extract(folder, report, script=None, require_outputs=False, seed_inventory=N
     binary, case, state, original = manifest(folder, lines, year, seed_inventory)
     meta = json.loads(report.read_text(encoding="utf-8-sig"))
     identity = renderer(meta, script, lines, run, binary, case, state)
+    group_lifetime(folder, lines, run["ranks"], identity["group_shim_sha256"])
     snapshots(folder, lines, run["ranks"], script)
     return dict(variant=run["variant"], layout=run["layout"], ranks=run["ranks"], repeat=run["repeat"],
                 mode=run["mode"], **clocks(lines, continuous), **activity(lines, run["ranks"], continuous),
