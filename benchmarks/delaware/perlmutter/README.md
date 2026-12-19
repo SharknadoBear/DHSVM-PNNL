@@ -59,22 +59,36 @@ Use the same physical `gridmet` directory for every run. Its directory iteration
 Use repeat 0 for the reference diagnostics. The `spin` and `wet` cases write states for April 1, 2013. Compare the [saved stores](../spinup/README.md). Test the `restart` case from that nominal spin-up output against the uninterrupted `continuous` run. Diagnostic snapshots can include the study boundary. Only use `year` if restart continuity passes. Otherwise keep `continuous` including its earlier, identical start. For formal repeats use `2013060721,2013100621,2014021321,2014033121` from the [forcing-based selection](../fields/select_dates.py). These cover a wet spell, a dry spell, cold weather and the last step.
 
 ```bash
-python render.py config.json reference STRIPED 128 1 01:30:00 run.sbatch > run.json
+python render.py delaware.json reference STRIPED 128 1 01:05:00 run.sbatch > run.json
 ```
 
 After the run completes, use the original render report, submitted script and output directory to verify the evidence. Keep the sibling Slurm log, for example `annual-123.log` for `annual-123/`.
 
 ```bash
-python measure.py annual-123 run.json --script run.sbatch --require-outputs > timing.csv
+python measure.py annual-123 run.json --script run.sbatch --require-outputs \
+  --seed-inventory ../pilots/tables/extended/nominal.sha256 > timing.csv
 ```
 
 [measure.py](measure.py) verifies executable, deck, state and meteorological signatures and checks the timing records. A timing row still needs numerical, conservation and field results before the matching scaling entry can be marked valid.
 
 Retain `run.log` with the per-rank `DHSVM_BIND` records. They give the host, CPU affinity, hardware siblings of the first CPU and Slurm node and local indices. Verify that ranks on a node use distinct physical cores. Save `sacct` records with start and end times and node lists privately. After launch the job hashes each snapshot and records the digest of `snapshots.sha256` in the Slurm log. Keep this inventory with `results.sha256`. Run `sha256sum --check snapshots.sha256` inside each annual directory before calibration, comparison and archiving.
 
-The wall limit here is an example. Use [forecast.py](forecast.py) with a table of short runs under the same build and allocation conditions. Each column name is listed in the module header. Provide the measured excluded seconds so launcher and teardown costs are charged only once.
+[delaware.json](delaware.json) records the selected hashes and example paths relative to a submission directory. Set the paths to your staging locations. With these binaries and the [selected state](../spinup/README.md#choice-for-the-annual-benchmark), all layouts share input hash `5997946a3ae614fe101e3194f5d9cd09c80c42c839b3205337f3afc68e4239d5`. If a local rebuild changes the executable hashes, verify the builds and update both the configuration and the evidence. Preserve the original [PNNL revision and solver settings](../../../DHSVM/parallel/README.md).
+
+### Time limits
+
+The [one- and eight-core pilots](../pilots/tables/short.csv) used the matching PNNL executable and an earlier MPI build. The [high-count pilots](../pilots/tables/release.csv) used the selected pair. Their 32-step clocks projected 221.51 CPU node-hours for the 69 jobs before contingency. The table gives the actual time limits in minutes **per repeat** for the planned allocations. It allows for less than ideal scaling, startup, output and variation between runs. A full charge at the limits would total 400.35 CPU node-hours, including three repetitions and the number of nodes used at each count. Separate builds and diagnostics are additional.
+
+| Physical cores | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PNNL STRIPED | 2520 | 1680 | 900 | 480 | 270 | 150 | 90 | 65 | 45 | 35 |
+| MPI BALANCED | 540 | 390 | 240 | 130 | 75 | 45 | 28 | 17 | 13 | 11 |
+| MPI STRIPED | — | — | — | — | — | — | — | 17 | 13 | 11 |
+
+For a new allocation, use [forecast.py](forecast.py) with a table of short runs under the same build and allocation conditions. Each column name is listed in the module header. Provide the measured excluded seconds so launcher and teardown costs are charged only once. To reproduce this estimate, combine the two pilot tables with a single header.
 
 ```bash
+{ cat ../pilots/tables/short.csv; tail -n +2 ../pilots/tables/release.csv; } > pilots.csv
 python forecast.py pilots.csv --steps 5840 --reserve-factor 1.25 > estimate.json
 ```
 

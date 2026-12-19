@@ -13,7 +13,8 @@ This case compares the [PNNL parallel DHSVM reference](https://github.com/pnnl/D
 | Projection | UTM 18N. NAD83 (EPSG:26918) assumed because the archived grid omits the datum. Heights in m NAVD88 |
 | Active domain | 4,116,905 cells, 33,346.9305 km², 378 coastal outlets |
 | Time | Three-hour intervals labeled by start in fixed UTC−05:00 |
-| Spin-up | 2012-04-01 00 through 2013-03-31 21, 2,920 steps |
+| PNNL lead-in | 2010-04-01 00 through 2012-03-31 21, 5,848 steps including leap day |
+| Common spin-up | From the nominal April 2012 state through 2013-03-31 21, 2,920 steps. Continue into evaluation without reloading |
 | Evaluation | 2013-04-01 00 through 2014-03-31 21, 2,920 steps |
 
 ## 1. Prepare an external workspace
@@ -171,4 +172,4 @@ The pinned manifest covers **14 static files, 885 weather files and 13 radiation
 
 The public services and software can change. Preserve the cached source files, `sources.json` receipts, grid and network reports, `land/veg.json`, weather inventories, `shading.json`, gauge records and package manifests with the run. A changed hash warrants investigation. If inputs differ, label a new case and repeat the reference before comparing decompositions.
 
-Keep the verified tree read-only during runs. Each run needs its own output directory. Check [spin-up sensitivity](spinup/README.md) and restart consistency before using a shared state for timing. Use [field comparisons](fields/README.md) and [annual water balance, discharge and USGS checks](validation/README.md) to evaluate numerical agreement separately from [parallel scaling](scaling/README.md).
+Keep the verified tree read-only during runs. Each run needs its own output directory. The [spin-up tests](spinup/README.md#choice-for-the-annual-benchmark) selected a common nominal start after two additional years of PNNL weather. Retain the original cold states in the 912-file inventory. Point the separate `state` setting at the preconditioned files for annual benchmarking. Use [field comparisons](fields/README.md) and [annual water balance, discharge and USGS checks](validation/README.md) to evaluate numerical agreement separately from [parallel scaling](scaling/README.md).

@@ -1,0 +1,21 @@
+{
+  "case": "case",
+  "state": "initial/nominal/state",
+  "state_hash": "e136ba9d21b852161a05720e2fda321c89a945ef857a34681c77c964f599f215",
+  "sha": "f861e470b232a198ac59e96cd70a7c2f06ce7e60eb4cef3d4776eadaddfaf8bc",
+  "version": "8.1.33",
+  "reference": {
+    "path": "paired/reference",
+    "hash": "f7ff7a56c64bac35cfd76ddad4598df319b2097a4cf8940843b4becbad471694"
+  },
+  "mpi": {
+    "path": "paired/mpi",
+    "hash": "32f99fe24b32684577c7449110a44ff5624909fba4f97ca1b9b3c5cb3c5b5339"
+  },
+  "catalog": "2197a75293091d6e",
+  "wxor": "46ff9b78015b5811",
+  "wsum": "d39bb302d32c4a75",
+  "tools": ".",
+  "mode": "continuous",
+  "snapshots": "2013060721,2013100621,2014021321,2014033121"
+}

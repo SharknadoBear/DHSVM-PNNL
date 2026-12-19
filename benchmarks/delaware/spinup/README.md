@@ -45,6 +45,30 @@ Extract `seed01.tgz` beside `seed01.sha256` on scratch. Verify the inventory and
 
 The output states dated April 1, 2012 are possible starting conditions for the ordinary continuous experiment. They are initialized using an additional two years of weather. Reading this state starts a new simulation and resets fields absent from the state file. Keep an uninterrupted year between this initialization and the first benchmark interval. Check the sensitivity pair on the complete evaluation year before selecting a common starting state. Archive `states.sha256` from the selected run and pass it to `measure.py --seed-inventory` when auditing the formal receipts.
 
+## Choice for the annual benchmark
+
+Use the **nominal April 1, 2012 state** produced by 5,848 PNNL steps from April 2010 on 512 ranks. All layouts then advance 2,920 spin-up steps followed by 2,920 evaluation steps without interruption. The initial state is shared. The assigned rectangles and the order of floating-point additions can differ.
+
+The [extended storage series](../pilots/tables/extended/storage-sensitivity.csv) shows that after three years of spin-up the wetter case retained 0.595 mm more water, including 0.00030 mm in the channels. The separation fell to 0.499 mm at the end of the study year. These small basin averages can coexist with local soil moisture differences. Neither run establishes a unique equilibrium.
+
+| Sensitivity of the study year to starting water | One year of spin-up | Three years of spin-up |
+| --- | ---: | ---: |
+| Maximum absolute difference in gauge volume | 0.3600% | 0.00401% |
+| Gauges above 0.01% | 9 of 9 | 0 of 9 |
+| Maximum three-hour difference as a fraction of annual peak | 2.2902% | 0.01771% |
+| Gauges above 0.1% | 7 of 9 | 0 of 9 |
+
+The [extended gauge comparison](../pilots/tables/extended/start-sensitivity.csv) and [budgets](../pilots/tables/extended/budgets.csv) pass the discharge and water screens. Both absolute combined residuals are below 0.000188% of precipitation. The [validation receipt](../pilots/tables/extended/validation.json) identifies the two PNNL outputs. The [USGS scores](../pilots/tables/extended/scores.csv) still show overprediction at all nine sites. For example, mean discharge at Trenton in the nominal case was 372.8 m³/s compared with 293.4 m³/s observed. These are initialization tests on the reconstructed case.
+
+The archived [nominal](../pilots/tables/extended/nominal.sha256) and [wet](../pilots/tables/extended/wet.sha256) inventories have the original `output/` prefixes. For the nominal files, replacing that prefix with `state/` gives SHA-256 `e136ba9d21b852161a05720e2fda321c89a945ef857a34681c77c964f599f215` for the four-line LF inventory. Preserve those bytes to reproduce the exact input fingerprint. Fresh PNNL lead-in runs may differ in the last digits because distributed additions can occur in a different order. If regenerating states, verify the sensitivity pair, record new hashes and share the same regenerated files across all runs.
+
+Recreate both tables with [reproduce.py](reproduce.py) and the figure with [plot_extension.py](plot_extension.py). The figure defaults to both published table directories.
+
+```sh
+python reproduce.py /data/extended/ordinary/output /data/extended/wet/output --output /data/extended/tables
+python plot_extension.py /data/figures/spin-up-extension --extended /data/extended/tables
+```
+
 ## Restart diagnostic
 
 **Avoid an April 1 restart for the annual benchmark.** In the 512-core nominal PNNL test, the March 31 checkpoint and the last uninterrupted step differed by only 0.002 m³ of land storage. The [inferred land storage jump](../pilots/tables/restart-boundary.json) on reloading was +873,715.42 m³ (0.02620 mm). Resetting signed saturated flow and zero detention explains that jump to within 0.000001 m³. The channel store lost another 43.20 m³ on reading the state. Identical precipitation and higher annual outlet flow by 827,416 m³ are evident in the [term comparisons](../pilots/tables/restart-terms.csv).

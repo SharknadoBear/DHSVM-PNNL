@@ -1,0 +1,44 @@
+{
+  "passed": true,
+  "baseline_only": false,
+  "steps": 2920,
+  "interval_start": "2013-04-01T00:00:00",
+  "interval_end_exclusive": "2014-04-01T00:00:00",
+  "model_utc_offset_hours": -5,
+  "thresholds_as_fractions": {
+    "annual_volume": 0.0001,
+    "synchronous_peak": 0.001,
+    "annual_balance": 0.001,
+    "signed_balance_change": 0.0001
+  },
+  "records": {
+    "01463500": "USGS_01463500",
+    "01474500": "USGS_01474500",
+    "01465798": "USGS_01465798",
+    "01467048": "USGS_01467048",
+    "01467081": "USGS_01467081",
+    "01467087": "USGS_01467087",
+    "01467150": "USGS_01467150",
+    "01477000": "USGS_01477000",
+    "01481500": "USGS_01481500"
+  },
+  "budget_sha256": {
+    "reference": "4360b5984fcaedf3a77c26824d385335b100133c8e722b5974b37c25f076e08e",
+    "wet": "4c3a013cb4873cd7f77b01ec76b7a392ee1dd1efa3deede89769151416847b1f"
+  },
+  "spinup_steps_in_input": {
+    "reference": 2920,
+    "wet": 2920
+  },
+  "outlets_sha256": {
+    "reference": "8202f2286bf9c87448b8d77b454aea0518ea0d2af32cad5dba55e0c9d3da3e35",
+    "wet": "2cb2d292f91d1394f13d5603377f3fbc336eb967a2deff75e69ccd809c32444f"
+  },
+  "streamflow_sha256": {
+    "reference": "ad12ad4f9453a7d8727988b68fd1b1c98089a75e6b67375d1e150a2c332a61e2",
+    "wet": "96a73daa91c42ba921ecb937a0f5afca86e5f032e6cbd413d0ffd37910a703e6"
+  },
+  "spinup_sha256": null,
+  "failed_budgets": [],
+  "failed_gauges": []
+}
