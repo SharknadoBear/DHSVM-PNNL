@@ -1,5 +1,31 @@
 # Delaware development pilots
 
+## Isolating the weather calculation
+
+The [station trial](../perlmutter/station_trial.py) relinks the tested MPI object files once with a [test-only initializer](../perlmutter/station_trial.c). Both modes compute the same VARCRESS weights. Dense mode expands each station and byte pair into an array of 885 bytes per cell and clears the sparse arrays before the audit. This selects the existing dense traversal in the same executable. The conversion runs before the timed loop. The annual binaries and timing data remain unchanged.
+
+With 4,116,905 active cells the dense traversal considers 3,643,460,925 station slots per pass. The sparse traversal visits 9,141,608 entries, about 2.22 per cell. Four runs used one node, 128 STRIPED ranks and the same April 1–4, 2012 cold-start window as the 32-step pilot. Each row shows the slowest rank’s net loop and the distribution of total vertical time across ranks.
+
+| Order | Storage | Loop (s) | Vertical min (s) | Mean (s) | Max (s) | Launch (s) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Sparse | 2.003264 | 0.758291 | 0.910719 | 1.286021 | 25.048 |
+| 2 | Dense | 5.010483 | 3.292352 | 3.653277 | 4.212617 | 14.590 |
+| 3 | Dense | 5.034177 | 3.285300 | 3.658355 | 4.267803 | 14.398 |
+| 4 | Sparse | 2.016230 | 0.763559 | 0.908747 | 1.252980 | 11.276 |
+
+Compared with dense storage, sparse storage reduced the mean loop time by 60.0% and the mean vertical stage by 75.1%. Both orderings favored sparse traversal in the timed loop. Launch times reversed order, with the first launch taking longest. This short trial measures the storage and traversal effect during integration. It cannot isolate the annual saving, station search at startup or file-cache effects.
+
+Each run matched the frozen MPI strip pilot’s weights, input deck, budget, all outlets, streamflow and 128 rank snapshots. The common SHA-256 values were `040918f64f90844925b22aca70a07be8c32d217653f2f79367939b24d06e02ab` for `results.sha256` and `108c700d0f19567f978141e3d26417e4e3288b02d4283fe9c9e70ab87de2ec45` for `snapshots.sha256`. The trial executable digest was `b1c6d8401390018871a29a48990c3cb9528fb61b38796f5852938d644e2ef6ec`.
+
+To reproduce it, retain the GNU build directory with CMake Unix Makefiles and the matching 128-rank [profile](../perlmutter/profile.sbatch.in) directory. From the submission directory supply relative names for the paired build, case, profile, tools and Cray MPICH version. The tools directory must contain `collate_snapshots.py`. Review the rendered job and submit it on a Perlmutter CPU node with the same account settings as the original profile.
+
+```bash
+python "$repo/benchmarks/delaware/perlmutter/station_trial.py" \
+  "$build" "$case" "$profile" "$tools" 8.1.33 > stations.sbatch
+```
+
+## Earlier experiments
+
 The [first full-year PNNL diagnostic](annual.md) includes the basin water balance and comparisons at nine USGS stations. The shorter experiments below evaluate implementation choices on pre-study dates.
 
 ## Initial implementation (MPI07)
