@@ -1,5 +1,7 @@
 # Rebuild the Delaware hydrology benchmark
 
+The [annual results](annual/README.md) cover 69 verified runs, all nine USGS sites, field tolerances and performance from 1 to 512 cores. At 512 cores the median study-year time fell from 474.10 s with PNNL strips to 44.55 s with balanced MPI tiles. The new solver on strips reached 42.85 s.
+
 See the [MPI design](../../DHSVM/parallel/README.md), [Perlmutter run guide](perlmutter/README.md), [development pilots](pilots/README.md), [model input checksums](manifests/all.sha256), [gauge crosswalk](manifests/station_crosswalk.csv) and [unweighted tile bounds](manifests/layouts.csv).
 
 This case compares the [PNNL parallel DHSVM reference](https://github.com/pnnl/DHSVM-PNNL/tree/29da29452ab516bb10eb72a5b7bc7a845c4bcd08) and alternative decompositions on identical inputs. It covers the Delaware watershed down to the estuary. Trenton is one interior observation point.

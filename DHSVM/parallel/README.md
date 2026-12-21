@@ -2,7 +2,9 @@
 
 This directory builds a distributed-memory hydrology solver from [PNNL’s parallel revision 29da294](https://github.com/pnnl/DHSVM-PNNL/tree/29da29452ab516bb10eb72a5b7bc7a845c4bcd08). The serial sources and their build remain separate. [prepare.py](prepare.py) checks the Git archive commit ID, normalizes text line endings and applies the selected patches to a new directory.
 
-**Scope.** The target is the [reconstructed 90 m Delaware case](../../benchmarks/delaware/README.md) with D8 routing, topographic gradients, gridded meteorology, VARCRESS interpolation, streams and impervious drains. The [pilot results](../../benchmarks/delaware/pilots/README.md) cover short simulations. Annual speedup, efficiency and scientific validation require separate evidence. This work does not establish performance for other basins, stream temperature, dynamic water-table gradients, sediment or microplastic transport.
+**Scope.** The target is the [reconstructed 90 m Delaware case](../../benchmarks/delaware/README.md) with D8 routing, topographic gradients, gridded meteorology, VARCRESS interpolation, streams and impervious drains. The [pilot results](../../benchmarks/delaware/pilots/README.md) cover short simulations. This work does not establish performance for other basins, stream temperature, dynamic water-table gradients, sediment or microplastic transport.
+
+**Choosing a layout.** On Perlmutter, balanced MPI tiles reduced median study-year time by 84.4–90.6% relative to PNNL strips at 128–512 cores. Efficiency improved at all three counts. For this case, use the new MPI binary with `Decomposition = STRIPED` for the shortest measured times, or `Decomposition = BALANCED` for more even cell counts across ranks. The [annual comparison](../../benchmarks/delaware/annual/README.md) includes the one-core runtime correction, 69 numerical checks and the remaining biases against USGS observations.
 
 ## Before and after
 

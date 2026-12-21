@@ -1,6 +1,6 @@
 <h1>Distributed Hydrology Soil Vegetation Model (DHSVM) </h1>
 
-For the experimental MPI solver, see [parallel modifications and build instructions](DHSVM/parallel/README.md). The [Delaware benchmark](benchmarks/delaware/README.md) documents the reconstructed case and validation procedure.
+For the experimental MPI solver, see [parallel modifications and build instructions](DHSVM/parallel/README.md). The [Delaware benchmark](benchmarks/delaware/README.md) documents the reconstructed case. The [Perlmutter results](benchmarks/delaware/annual/README.md) report timing, efficiency, conservation and nine USGS comparisons across 69 annual runs.
 
 This repository serves as the public source code repository of the Distributed Hydrology Soil Vegetation Model (DHSVM). You can find DHSVM documentation, and selected past and ongoing DHSVM-based research & projects on the <a href="https://dhsvm.pnnl.gov/">DHSVM website </a>.
 

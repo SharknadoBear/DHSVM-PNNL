@@ -1,0 +1,682 @@
+{
+  "status": "PASS",
+  "wins": 3,
+  "regression": false,
+  "valid_runs": 69,
+  "timed_steps_per_run": 2920,
+  "unsupported_reference_masked": {
+    "128": "Delaware mask Perlmutter preflight found 10 empty ranks on GA 8x16. PNNL SlopeAspect.c sorts zero cells.",
+    "256": "Delaware mask Perlmutter preflight found 28 empty ranks on GA 8x32. PNNL SlopeAspect.c sorts zero cells.",
+    "512": "Delaware mask Perlmutter preflight found 70 empty ranks on GA 8x64. PNNL SlopeAspect.c sorts zero cells."
+  },
+  "input_hash": "5997946a3ae614fe101e3194f5d9cd09c80c42c839b3205337f3afc68e4239d5",
+  "revisions": {
+    "reference": "f7ff7a56c64bac35cfd76ddad4598df319b2097a4cf8940843b4becbad471694",
+    "mpi": "32f99fe24b32684577c7449110a44ff5624909fba4f97ca1b9b3c5cb3c5b5339"
+  },
+  "comparisons": [
+    {
+      "ranks": 128,
+      "reference_layout": "STRIPED",
+      "result": "WIN",
+      "median_time_reduction": 0.8438618244321403,
+      "efficiency_gain": 0.08164024547185601,
+      "paired_seconds_saved": [
+        979.250542708,
+        965.145640951,
+        985.252912459
+      ],
+      "paired_efficiency_gain": [
+        0.08385485196633671,
+        0.07629758135209248,
+        0.08130470984222848
+      ],
+      "time_direction": "improved",
+      "efficiency_direction": "improved",
+      "time_ranges_favor_candidate": true,
+      "efficiency_bounds_favor_candidate": true
+    },
+    {
+      "ranks": 256,
+      "reference_layout": "STRIPED",
+      "result": "WIN",
+      "median_time_reduction": 0.8746937213674456,
+      "efficiency_gain": 0.148379137853969,
+      "paired_seconds_saved": [
+        612.186492484,
+        616.746820487,
+        618.361907135
+      ],
+      "paired_efficiency_gain": [
+        0.14487694220394584,
+        0.14791723363854226,
+        0.14707140476544872
+      ],
+      "time_direction": "improved",
+      "efficiency_direction": "improved",
+      "time_ranges_favor_candidate": true,
+      "efficiency_bounds_favor_candidate": true
+    },
+    {
+      "ranks": 512,
+      "reference_layout": "STRIPED",
+      "result": "WIN",
+      "median_time_reduction": 0.9060392045370362,
+      "efficiency_gain": 0.21234575779992798,
+      "paired_seconds_saved": [
+        429.147524653,
+        447.640683095,
+        427.868407593
+      ],
+      "paired_efficiency_gain": [
+        0.2108972140897162,
+        0.22097866005102818,
+        0.20987170068419758
+      ],
+      "time_direction": "improved",
+      "efficiency_direction": "improved",
+      "time_ranges_favor_candidate": true,
+      "efficiency_bounds_favor_candidate": true
+    }
+  ],
+  "groups": [
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 1,
+      "seconds": [
+        47441.052597868,
+        47417.496332327,
+        47870.878937471
+      ],
+      "median_seconds": 47441.052597868,
+      "min_seconds": 47417.496332327,
+      "max_seconds": 47870.878937471,
+      "mad_seconds": 23.556265541,
+      "relative_range": 0.009556756865980141,
+      "speedup": 1.0,
+      "efficiency": 1.0,
+      "paired_efficiency": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "efficiency_bounds": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 1,
+      "seconds": [
+        9352.136120699,
+        9287.375244634,
+        9300.774570881
+      ],
+      "median_seconds": 9300.774570881,
+      "min_seconds": 9287.375244634,
+      "max_seconds": 9352.136120699,
+      "mad_seconds": 13.399326247,
+      "relative_range": 0.006962955135774851,
+      "speedup": 1.0,
+      "efficiency": 1.0,
+      "paired_efficiency": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "efficiency_bounds": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 2,
+      "seconds": [
+        30605.296953671,
+        30610.345055647,
+        31134.749270651
+      ],
+      "median_seconds": 30610.345055647,
+      "min_seconds": 30605.296953671,
+      "max_seconds": 31134.749270651,
+      "mad_seconds": 5.048101976,
+      "relative_range": 0.017296515802664125,
+      "speedup": 1.549837236778096,
+      "efficiency": 0.774918618389048,
+      "paired_efficiency": [
+        0.7750464350939358,
+        0.7745338421720832,
+        0.7687693021282208
+      ],
+      "efficiency_bounds": [
+        0.7614883280435607,
+        0.7820685257512108
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 2,
+      "seconds": [
+        5276.937240458,
+        5205.747953927,
+        5178.509770993
+      ],
+      "median_seconds": 5205.747953927,
+      "min_seconds": 5178.509770993,
+      "max_seconds": 5276.937240458,
+      "mad_seconds": 27.238182934,
+      "relative_range": 0.01890745966499404,
+      "speedup": 1.7866355907348304,
+      "efficiency": 0.8933177953674152,
+      "paired_efficiency": [
+        0.8861329682866668,
+        0.8920308212029349,
+        0.8980165126827152
+      ],
+      "efficiency_bounds": [
+        0.8799967501440213,
+        0.9029756179165894
+      ]
+    },
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 4,
+      "seconds": [
+        15449.747573938,
+        15118.954843739,
+        15131.000698586
+      ],
+      "median_seconds": 15131.000698586,
+      "min_seconds": 15118.954843739,
+      "max_seconds": 15449.747573938,
+      "mad_seconds": 12.045854847,
+      "relative_range": 0.021861920225138366,
+      "speedup": 3.135354597022878,
+      "efficiency": 0.7838386492557196,
+      "paired_efficiency": [
+        0.7676671151232232,
+        0.7840736483177496,
+        0.7909403993012927
+      ],
+      "efficiency_bounds": [
+        0.7672859395501552,
+        0.7915705720441234
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 4,
+      "seconds": [
+        2854.985126998,
+        2846.677653682,
+        2866.580249658
+      ],
+      "median_seconds": 2854.985126998,
+      "min_seconds": 2846.677653682,
+      "max_seconds": 2866.580249658,
+      "mad_seconds": 8.307473316,
+      "relative_range": 0.006971173260341101,
+      "speedup": 3.2577313566115524,
+      "efficiency": 0.8144328391528881,
+      "paired_efficiency": [
+        0.8189303713232227,
+        0.815632851213533,
+        0.8111385135642581
+      ],
+      "efficiency_bounds": [
+        0.8099699324431994,
+        0.8213202598301388
+      ]
+    },
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 8,
+      "seconds": [
+        9805.986618626,
+        9686.345376116,
+        9747.09201136
+      ],
+      "median_seconds": 9747.09201136,
+      "min_seconds": 9686.345376116,
+      "max_seconds": 9805.986618626,
+      "mad_seconds": 58.894607266,
+      "relative_range": 0.012274557618883767,
+      "speedup": 4.867200652520424,
+      "efficiency": 0.608400081565053,
+      "paired_efficiency": [
+        0.6047460398803217,
+        0.6119115942485152,
+        0.6139123197164683
+      ],
+      "efficiency_bounds": [
+        0.6044457607439998,
+        0.6177623897180573
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 8,
+      "seconds": [
+        1856.283116577,
+        1904.509025734,
+        1914.956565895
+      ],
+      "median_seconds": 1904.509025734,
+      "min_seconds": 1856.283116577,
+      "max_seconds": 1914.956565895,
+      "mad_seconds": 10.447540161,
+      "relative_range": 0.030807650961584276,
+      "speedup": 4.8835549977488135,
+      "efficiency": 0.6104443747186017,
+      "paired_efficiency": [
+        0.6297622408175813,
+        0.6095649271768766,
+        0.6071139377601278
+      ],
+      "efficiency_bounds": [
+        0.6062392882716198,
+        0.6297622408175813
+      ]
+    },
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 16,
+      "seconds": [
+        5664.118086637,
+        5703.962587388,
+        5634.072394418
+      ],
+      "median_seconds": 5664.118086637,
+      "min_seconds": 5634.072394418,
+      "max_seconds": 5703.962587388,
+      "mad_seconds": 30.045692219,
+      "relative_range": 0.012339112974160543,
+      "speedup": 8.375717432479508,
+      "efficiency": 0.5234823395299693,
+      "paired_efficiency": [
+        0.5234823395299693,
+        0.5195674893315785,
+        0.5310421528406726
+      ],
+      "efficiency_bounds": [
+        0.5195674893315785,
+        0.5310421528406726
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 16,
+      "seconds": [
+        1475.584578915,
+        1434.726161078,
+        1420.535118293
+      ],
+      "median_seconds": 1434.726161078,
+      "min_seconds": 1420.535118293,
+      "max_seconds": 1475.584578915,
+      "mad_seconds": 14.191042785,
+      "relative_range": 0.03836931542437191,
+      "speedup": 6.482613075022444,
+      "efficiency": 0.40516331718890275,
+      "paired_efficiency": [
+        0.3961199621464448,
+        0.40457961145246574,
+        0.40921086933675066
+      ],
+      "efficiency_bounds": [
+        0.3933769443541074,
+        0.41147064934661237
+      ]
+    },
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 32,
+      "seconds": [
+        3064.178296946,
+        3078.717814732,
+        3083.819204099
+      ],
+      "median_seconds": 3078.717814732,
+      "min_seconds": 3064.178296946,
+      "max_seconds": 3083.819204099,
+      "mad_seconds": 5.101389367,
+      "relative_range": 0.00637957368454365,
+      "speedup": 15.409353975495057,
+      "efficiency": 0.4815423117342205,
+      "paired_efficiency": [
+        0.4838272287095641,
+        0.48130320787915665,
+        0.48510138493447935
+      ],
+      "efficiency_bounds": [
+        0.48050701494290604,
+        0.4882108094972687
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 32,
+      "seconds": [
+        720.581465368,
+        730.756006518,
+        724.865240993
+      ],
+      "median_seconds": 724.865240993,
+      "min_seconds": 720.581465368,
+      "max_seconds": 730.756006518,
+      "mad_seconds": 4.283775625,
+      "relative_range": 0.014036458881738895,
+      "speedup": 12.831039543487805,
+      "efficiency": 0.4009699857339939,
+      "paired_efficiency": [
+        0.40558114219964,
+        0.39716468124256676,
+        0.4009699857339939
+      ],
+      "efficiency_bounds": [
+        0.39716468124256676,
+        0.40558114219964
+      ]
+    },
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 64,
+      "seconds": [
+        1970.194804731,
+        1972.238242822,
+        1958.421470199
+      ],
+      "median_seconds": 1970.194804731,
+      "min_seconds": 1958.421470199,
+      "max_seconds": 1972.238242822,
+      "mad_seconds": 2.043438091,
+      "relative_range": 0.007012896689110125,
+      "speedup": 24.07937148344341,
+      "efficiency": 0.3762401794288033,
+      "paired_efficiency": [
+        0.3762401794288033,
+        0.37566373276105136,
+        0.3819313129374445
+      ],
+      "efficiency_bounds": [
+        0.37566373276105136,
+        0.3819313129374445
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 64,
+      "seconds": [
+        366.230678068,
+        366.980821589,
+        367.001351693
+      ],
+      "median_seconds": 366.980821589,
+      "min_seconds": 366.230678068,
+      "max_seconds": 367.001351693,
+      "mad_seconds": 0.020530104,
+      "relative_range": 0.002100037875720698,
+      "speedup": 25.344034411960084,
+      "efficiency": 0.3960005376868763,
+      "paired_efficiency": [
+        0.3990029662637647,
+        0.3954300324716369,
+        0.3959783853645885
+      ],
+      "efficiency_bounds": [
+        0.395407912063486,
+        0.3990029662637647
+      ]
+    },
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 128,
+      "seconds": [
+        1160.439439676,
+        1146.852503605,
+        1165.978964935
+      ],
+      "median_seconds": 1160.439439676,
+      "min_seconds": 1146.852503605,
+      "max_seconds": 1165.978964935,
+      "mad_seconds": 5.539525259,
+      "relative_range": 0.01648208486893568,
+      "speedup": 40.88197192876671,
+      "efficiency": 0.3193904056934899,
+      "paired_efficiency": [
+        0.3193904056934899,
+        0.3230138042440854,
+        0.3207529920746393
+      ],
+      "efficiency_bounds": [
+        0.3177151571657694,
+        0.3261023021909037
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 128,
+      "seconds": [
+        181.188896968,
+        181.706862654,
+        180.726052476
+      ],
+      "median_seconds": 181.188896968,
+      "min_seconds": 180.726052476,
+      "max_seconds": 181.706862654,
+      "mad_seconds": 0.462844492,
+      "relative_range": 0.005413191395349253,
+      "speedup": 51.33192334916428,
+      "efficiency": 0.4010306511653459,
+      "paired_efficiency": [
+        0.4032452576598266,
+        0.39931138559617785,
+        0.4020577019168678
+      ],
+      "efficiency_bounds": [
+        0.39931138559617785,
+        0.404277980080728
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "STRIPED",
+      "ranks": 128,
+      "seconds": [
+        177.168313702,
+        177.97915149,
+        177.140368168
+      ],
+      "median_seconds": 177.168313702,
+      "min_seconds": 177.140368168,
+      "max_seconds": 177.97915149,
+      "mad_seconds": 0.027945534,
+      "relative_range": 0.0047343867787263995,
+      "speedup": 52.49682844825771,
+      "efficiency": 0.41013147225201335,
+      "paired_efficiency": [
+        0.4123963360957143,
+        0.40767482309735514,
+        0.41019617429097166
+      ],
+      "efficiency_bounds": [
+        0.40767482309735514,
+        0.41246139543792426
+      ]
+    },
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 256,
+      "seconds": [
+        701.495183594,
+        705.100317312,
+        706.606330209
+      ],
+      "median_seconds": 705.100317312,
+      "min_seconds": 701.495183594,
+      "max_seconds": 706.606330209,
+      "mad_seconds": 1.506012897,
+      "relative_range": 0.007248821890316024,
+      "speedup": 67.2826992600484,
+      "efficiency": 0.2628230439845641,
+      "paired_efficiency": [
+        0.26417374779536107,
+        0.2626925424658294,
+        0.2646390399505571
+      ],
+      "efficiency_bounds": [
+        0.26213265736434405,
+        0.2665672198794773
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 256,
+      "seconds": [
+        89.30869111,
+        88.353496825,
+        88.244423074
+      ],
+      "median_seconds": 88.353496825,
+      "min_seconds": 88.244423074,
+      "max_seconds": 89.30869111,
+      "mad_seconds": 0.109073751,
+      "relative_range": 0.012045567795782598,
+      "speedup": 105.26775855066447,
+      "efficiency": 0.4112021818385331,
+      "paired_efficiency": [
+        0.40905068999930694,
+        0.41060977610437166,
+        0.4117104447160058
+      ],
+      "efficiency_bounds": [
+        0.40621813060352174,
+        0.41398402809938084
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "STRIPED",
+      "ranks": 256,
+      "seconds": [
+        85.836968025,
+        86.192927621,
+        85.604691877
+      ],
+      "median_seconds": 85.836968025,
+      "min_seconds": 85.604691877,
+      "max_seconds": 86.192927621,
+      "mad_seconds": 0.232276148,
+      "relative_range": 0.006852941774791911,
+      "speedup": 108.35395034191039,
+      "efficiency": 0.42325761852308746,
+      "paired_efficiency": [
+        0.4255949687183801,
+        0.42090239362646514,
+        0.4244060678321914
+      ],
+      "efficiency_bounds": [
+        0.42090239362646514,
+        0.42674976009458326
+      ]
+    },
+    {
+      "variant": "reference",
+      "layout": "STRIPED",
+      "ranks": 512,
+      "seconds": [
+        474.100020945,
+        491.966616771,
+        472.41522269
+      ],
+      "median_seconds": 474.100020945,
+      "min_seconds": 472.41522269,
+      "max_seconds": 491.966616771,
+      "mad_seconds": 1.684798255,
+      "relative_range": 0.041238964811748324,
+      "speedup": 100.06549357096866,
+      "efficiency": 0.19544041713079816,
+      "paired_efficiency": [
+        0.19544041713079816,
+        0.18824915018001157,
+        0.19791447424652853
+      ],
+      "efficiency_bounds": [
+        0.18824915018001157,
+        0.19791447424652853
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "BALANCED",
+      "ranks": 512,
+      "seconds": [
+        44.952496292,
+        44.325933676,
+        44.546815097
+      ],
+      "median_seconds": 44.546815097,
+      "min_seconds": 44.325933676,
+      "max_seconds": 44.952496292,
+      "mad_seconds": 0.220881421,
+      "relative_range": 0.01406526178438727,
+      "speedup": 208.78652156453177,
+      "efficiency": 0.4077861749307261,
+      "paired_efficiency": [
+        0.40633763122051436,
+        0.4092278102310397,
+        0.4077861749307261
+      ],
+      "efficiency_bounds": [
+        0.4035238589831989,
+        0.41208135612561697
+      ]
+    },
+    {
+      "variant": "mpi",
+      "layout": "STRIPED",
+      "ranks": 512,
+      "seconds": [
+        42.852833035,
+        43.227971465,
+        42.840340391
+      ],
+      "median_seconds": 42.852833035,
+      "min_seconds": 42.840340391,
+      "max_seconds": 43.227971465,
+      "mad_seconds": 0.012492644,
+      "relative_range": 0.009045634711791465,
+      "speedup": 217.0398993990573,
+      "efficiency": 0.4239060535137838,
+      "paired_efficiency": [
+        0.4262469845534271,
+        0.41962192904107354,
+        0.42402966848433865
+      ],
+      "efficiency_bounds": [
+        0.41962192904107354,
+        0.4263712821613709
+      ]
+    }
+  ]
+}
